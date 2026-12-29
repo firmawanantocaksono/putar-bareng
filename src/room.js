@@ -1,5 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import { NO_TITLE, parseLink, lookupVideo, playlist } from "./youtube.js";
+import { LANGS, findLyrics, searchLyrics, getLyrics, translate } from "./lyrics.js";
 
 const MAX_QUEUE = 300;
 const MAX_PEOPLE = 100;
@@ -30,6 +31,8 @@ export class Room extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     this.buckets = new WeakMap();
+    this.jobs = new Map();      // pekerjaan lirik yang sedang berjalan, supaya tidak dobel
+    this.translations = [];     // waktu terjemahan terakhir, untuk membatasi jatah
     ctx.blockConcurrencyWhile(async () => {
       this.s = { ...emptyState(), ...(await ctx.storage.get("state")) };
     });
@@ -250,6 +253,9 @@ export class Room extends DurableObject {
         await this.commit(`${who} melepas suara. Siapa pun bisa mengambilnya.`);
         return this.broadcast({ t: "people", people: this.roster() });
 
+      case "lyrics": case "lyricsSearch": case "lyricsPick": case "lyricsOffset": case "translate":
+        return this.lyrics(ws, m).catch((e) => this.send(ws, { t: "lyricsError", for: m.t, v: m.v, text: e.message?.length < 90 && !/fetch|timeout|abort/i.test(e.message) ? e.message : "Layanan lirik tidak bisa dihubungi. Coba lagi nanti." }));
+
       // ----- laporan dari perangkat utama -----
       case "at": // posisi sebenarnya (iklan dan buffering membuatnya meleset)
         if (!me.main || m.playId !== s.playId || m.cue !== s.cue || !Number.isFinite(m.pos)) return;
@@ -275,6 +281,65 @@ export class Room extends DurableObject {
         if (next) this.start(next, s.playing); else this.stop();
         return this.commit(`${title} tidak bisa diputar di sini, jadi dilewati`);
       }
+    }
+  }
+
+  /** Jalankan satu kali saja walau diminta beberapa orang bersamaan. */
+  once(key, fn) {
+    if (!this.jobs.has(key)) this.jobs.set(key, fn().finally(() => this.jobs.delete(key)));
+    return this.jobs.get(key);
+  }
+
+  async lyrics(ws, m) {
+    const kv = this.ctx.storage;
+    if (m.t === "lyricsSearch") {
+      const q = clean(m.q, 120);
+      return this.send(ws, { t: "lyricsFound", items: q ? await searchLyrics(this.env, q) : [] });
+    }
+    const song = this.s.queue.find((x) => x.videoId === m.v);
+    if (!song) return;
+    const key = "lyr:" + song.videoId;
+    let data = await kv.get(key);
+
+    if (m.t === "lyrics") {
+      if (!data || (data.none && Date.now() - data.at > 864e5)) {
+        data = await this.once(key, async () => {
+          const dur = song.uid === this.s.current ? this.s.dur : 0;
+          const got = (await findLyrics(this.env, { ...song, dur })) || { none: true, at: Date.now() };
+          await kv.put(key, got);
+          return got;
+        });
+      }
+      return this.send(ws, { t: "lyrics", v: song.videoId, data });
+    }
+    if (m.t === "lyricsPick") {
+      if (!Number.isInteger(m.id)) return;
+      data = await getLyrics(this.env, m.id);
+      if (!data) throw new Error("Lirik itu tidak bisa dibuka.");
+      await kv.put(key, data);
+      return this.broadcast({ t: "lyrics", v: song.videoId, data });
+    }
+    if (!data?.lines?.length) return;
+    if (m.t === "lyricsOffset") {
+      if (!Number.isFinite(m.offset)) return;
+      data.offset = Math.round(Math.max(-180, Math.min(180, m.offset)) * 10) / 10;
+      await kv.put(key, data);
+      return this.broadcast({ t: "lyricsOffset", v: song.videoId, offset: data.offset });
+    }
+    if (m.t === "translate") {
+      if (!Object.hasOwn(LANGS, m.lang)) return;
+      const tkey = `tr:${song.videoId}:${data.id}:${m.lang}`;
+      let lines = await kv.get(tkey);
+      lines ||= await this.once(tkey, async () => {
+        const now = Date.now();
+        this.translations = this.translations.filter((x) => now - x < 36e5);
+        if (this.translations.length >= 40) throw new Error("Terlalu banyak terjemahan di ruang ini. Coba lagi nanti.");
+        this.translations.push(now);
+        const got = await translate(this.env, data.lines.map((l) => l.x), m.lang);
+        await kv.put(tkey, got);
+        return got;
+      });
+      return this.send(ws, { t: "translation", v: song.videoId, id: data.id, lang: m.lang, lines });
     }
   }
 

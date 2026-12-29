@@ -8,7 +8,14 @@ const SHOTS = new URL("./shots/", import.meta.url).pathname;
 mkdirSync(SHOTS, { recursive: true });
 const PORT = 8799, FAKE = 8798, BASE = `http://localhost:${PORT}`;
 const TITLES = { aaaaaaaaaa1: "Senja di Kota Tua", aaaaaaaaaa2: "Jalan Pulang (Official Music Video)", aaaaaaaaaa3: "Hujan Bulan Desember <b>Live</b>", aaaaaaaaaa4: "Rindu Setengah Mati" };
+const LRC = Array.from({ length: 20 }, (_, i) => `[00:${String(i * 5).padStart(2, "0")}.00]baris uji ${i}`).join("\n");
+const REC = { id: 7, trackName: "Senja di Kota Tua", artistName: "Kanal Contoh", duration: 100, syncedLyrics: LRC, plainLyrics: "x" };
+let lrcHits = 0, trHits = 0;
 const fake = createServer((q, r) => {
+  const u = new URL(q.url, "http://x"), out = (d) => { r.setHeader("content-type", "application/json"); r.end(JSON.stringify(d)); };
+  if (u.pathname === "/lrc/search") { lrcHits++; const s = [...u.searchParams.values()].join(" "); return out(/lain/.test(s) ? [{ ...REC, id: 8, trackName: "Versi Lain" }] : /Senja/.test(s) ? [{ ...REC, id: 9, duration: 180 }, REC] : []); }
+  if (u.pathname === "/lrc/get/8") return out({ ...REC, id: 8, trackName: "Versi Lain", syncedLyrics: "[00:00.00]versi lain" });
+  if (u.pathname === "/mm") { trHits++; return out({ responseStatus: 200, responseData: { translatedText: u.searchParams.get("q").replace(/baris uji/g, "test line") } }); }
   const v = decodeURIComponent(q.url).match(/watch\?v=([\w-]{11})/)?.[1];
   if (v === "blocked0000") { r.writeHead(401); return r.end(); }
   if (v === "gagal000000") { r.writeHead(500); return r.end(); }
@@ -16,7 +23,7 @@ const fake = createServer((q, r) => {
   r.end(JSON.stringify({ title: TITLES[v], author_name: "Kanal Contoh" }));
 }).listen(FAKE);
 const state = "/tmp/pb-state"; rmSync(state, { recursive: true, force: true });
-const dev = spawn("npx", ["wrangler", "dev", "--port", PORT, "--persist-to", state, "--var", `OEMBED_URL:http://localhost:${FAKE}/oembed`], { detached: true, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, WRANGLER_SEND_METRICS: "false", CI: "1" } });
+const dev = spawn("npx", ["wrangler", "dev", "--local", "--port", PORT, "--persist-to", state, "--var", `OEMBED_URL:http://localhost:${FAKE}/oembed`, "--var", `LRCLIB_URL:http://localhost:${FAKE}/lrc`, "--var", `MYMEMORY_URL:http://localhost:${FAKE}/mm`], { detached: true, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, WRANGLER_SEND_METRICS: "false", CI: "1" } });
 let log = ""; dev.stdout.on("data", (d) => log += d); dev.stderr.on("data", (d) => log += d);
 
 const YT = `window.YT={Player:class{constructor(id,o){this.o=o;this.s=-1;this.p=0;this.d=100;this.v=100;this.calls=[];window.fakePlayer=this;const f=document.createElement('iframe');f.id=id;document.getElementById(id).replaceWith(f);this.f=f;setInterval(()=>{if(this.s===1)this.p+=.1},100);setTimeout(()=>o.events.onReady({target:this}),20)}
@@ -36,7 +43,7 @@ async function person(name, path, opt = {}) {
   await ctx.route("https://www.youtube.com/iframe_api", (r) => r.fulfill({ contentType: "text/javascript", body: YT }));
   await ctx.route("https://i.ytimg.com/**", (r) => r.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 9"><rect width="16" height="9" fill="#7a4a5c"/></svg>' }));
   await ctx.route("https://fonts.g*/**", (r) => r.abort());
-  const p = await ctx.newPage();
+  const p = await ctx.newPage(); p.setDefaultTimeout(6000);
   p.on("pageerror", (e) => errors.push(`${name}: ${e}`));
   await p.goto(BASE + path);
   p.enter = async () => { await p.fill("#name", name); await p.click("#joinForm button"); await p.waitForSelector("#app:not([hidden])"); };
@@ -102,6 +109,31 @@ try {
   await budi.add("https://youtu.be/gagal000000"); await until("lagu tanpa judul tetap masuk", async () => (await budi.locator("#queue li").last().textContent()).includes("Video YouTube"));
   await budi.locator("#queue .pick").last().click(); await until("judul dilengkapi dari pemutar", async () => (await budi.textContent("#title")) === "Judul dari pemutar");
 
+  // Lirik, terjemahan, picture in picture
+  await budi.add("https://youtu.be/aaaaaaaaaa1"); await until("lagu berlirik masuk", async () => (await ani.locator("#queue .pick", { hasText: "Senja" }).count()) > 0);
+  await new Promise((r) => setTimeout(r, 500)); const hitsBefore = lrcHits;
+  await ani.locator("#queue .pick", { hasText: "Senja" }).first().click();
+  await until("lirik muncul di semua perangkat", async () => (await ani.locator("#lines .ln").count()) === 20 && (await budi.locator("#lines .ln").count()) === 20);
+  await until("lirik diambil sekali untuk satu ruang", () => lrcHits <= hitsBefore + 1);
+  await budi.locator("#lines .ln").nth(10).click();
+  await until("klik baris lirik melompat ke bagian itu", () => ani.yt("y.p>=49&&y.p<56"));
+  await until("baris aktif mengikuti lagu di remote", async () => /baris uji 1[01]/.test(await budi.textContent("#lines .on")));
+  await budi.selectOption("#lang", "en");
+  await until("terjemahan tampil hanya untuk yang memilih", async () => (await budi.locator("#lines i").count()) === 20 && (await ani.locator("#lines i").count()) === 0);
+  const before = trHits; await ani.selectOption("#lang", "en");
+  await until("terjemahan kedua memakai hasil tersimpan", async () => (await ani.locator("#lines i").count()) === 20 && trHits === before);
+  await ani.screenshot({ path: SHOTS + "lirik.png" }); await budi.screenshot({ path: SHOTS + "lirik-hp.png", fullPage: true });
+  await budi.click("#fix summary"); await budi.click("#later");
+  await until("geser waktu lirik berlaku untuk semua", async () => (await ani.textContent("#offset")) === "+0,5 dtk");
+  const popup = ani.context().waitForEvent("page", { timeout: 5000 }).catch(() => null);
+  await ani.click("#pip"); const w2 = await popup;
+  await until("jendela picture in picture berisi lirik", async () => (await ani.evaluate("documentPictureInPicture.window?.document.querySelectorAll('.ln').length")) === 20);
+  await ani.evaluate("documentPictureInPicture.window.document.getElementById('pp').click()"); await until("jeda dari jendela picture in picture", () => ani.yt("y.s===2"));
+  if (w2) await w2.setViewportSize({ width: 380, height: 420 }).then(() => w2.waitForTimeout(400)).then(() => w2.screenshot({ path: SHOTS + "pip.png" })).catch(() => {});
+  await ani.click("#pip"); await until("jendela picture in picture ditutup", async () => (await ani.evaluate("documentPictureInPicture.window")) === null);
+  await budi.fill("#lyq", "versi lain"); await budi.click("#lyForm button"); await budi.click("#lyResults button");
+  await until("lirik pilihan berlaku untuk semua", async () => (await ani.textContent("#lines")).includes("versi lain"));
+
   // Tamu iseng langsung lewat WebSocket
   const raw = new WebSocket(`ws://localhost:${PORT}/ws/${path.split("/")[2]}`); const got = [];
   raw.onmessage = (e) => got.push(e.data); await new Promise((r) => raw.onopen = r);
@@ -116,7 +148,7 @@ try {
 } catch (e) { bad++; console.log("BERHENTI:", e.message); }
 finally {
   if (errors.length) console.log(errors);
-  if (bad) console.log(log.slice(-2500));
+  if (bad) console.log(log.split("\n").filter((x) => /error|warn/i.test(x)).slice(-10).join("\n"));
   await browser?.close(); fake.close(); try { process.kill(-dev.pid); } catch {}
 }
 console.log(`${n - bad}/${n} lolos`);

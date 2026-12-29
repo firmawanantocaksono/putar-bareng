@@ -54,6 +54,23 @@
       </div>
     </section>
 
+    <section id="lyrics" aria-label="Lirik">
+      <div class="qhead">
+        <h2>Lirik</h2>
+        <select id="lang" aria-label="Terjemahan lirik"><option value="">Tanpa terjemahan</option></select>
+        <button id="pip">Picture in picture</button>
+      </div>
+      <p id="lyMsg" role="status"></p>
+      <div id="lines" class="lines" tabindex="0" aria-label="Isi lirik"></div>
+      <details id="fix">
+        <summary>Lirik salah atau tidak pas?</summary>
+        <div class="row" id="shift"><button id="earlier">Lebih cepat</button><span id="offset">0 dtk</span><button id="later">Lebih lambat</button></div>
+        <form id="lyForm"><label for="lyq">Cari lirik lain</label><div class="row"><input id="lyq" placeholder="Judul dan penyanyi" autocomplete="off"><button>Cari</button></div></form>
+        <div id="lyResults"></div>
+        <p class="small">Lirik dari <a href="https://lrclib.net" target="_blank" rel="noopener">LRCLIB</a>. Terjemahan dibuat mesin, jadi bisa keliru.</p>
+      </details>
+    </section>
+
     <section id="list" aria-label="Antrean">
       <form id="addForm">
         <label for="q" id="qLabel">Tempel link YouTube</label>
@@ -79,6 +96,7 @@
   </footer>
 </div>
 <div id="toast" role="status" hidden></div>
+<video id="pipVideo" muted playsinline aria-hidden="true" tabindex="-1"></video>
 <script type="module" src="/app.js"></script>
 </body>
 </html>

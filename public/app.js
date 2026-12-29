@@ -1,3 +1,5 @@
+import { initLyrics } from "/lyrics.js";
+
 const $ = (id) => document.getElementById(id);
 const store = { get: (k) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
 const PLAY = "M8 5v14l11-7z", PAUSE = "M6 5h4v14H6zM14 5h4v14h-4z";
@@ -62,10 +64,11 @@ function receive(m) {
   if (m.t === "pong") { pongAt = Date.now(); offset = m.now + (Date.now() - m.c) / 2 - Date.now(); return; }
   if (m.t === "state") {
     if (!S) offset = m.now - Date.now();
-    S = m.state; render(); drive();
+    S = m.state; render(); drive(); lyrics.update();
     if (m.note) toast(m.note);
   }
   if (m.t === "people") { lastPeople = m.people; renderPeople(); }
+  lyrics.receive(m);
   if (m.t === "error") toast(m.text);
   if (m.t === "added") {
     $("addBtn").disabled = false;
@@ -200,7 +203,7 @@ function report(force) {
   const pos = player.getCurrentTime(), dur = player.getDuration();
   const d = player.getVideoData?.(), c = current();
   if (c?.title === "Video YouTube" && d?.title && d.video_id === c.videoId) send({ t: "meta", playId: S.playId, title: d.title, channel: d.author });
-  if (Math.abs(pos - position()) > 1.5 || (dur > 0 && Math.abs(dur - S.dur) > 1)) send({ t: "at", playId: S.playId, cue: S.cue, pos, dur });
+  if (Math.abs(pos - position()) > 0.6 || (dur > 0 && Math.abs(dur - S.dur) > 1)) send({ t: "at", playId: S.playId, cue: S.cue, pos, dur });
 }
 setInterval(() => {
   report();
@@ -221,6 +224,10 @@ async function keepAwake() {
   try { wake = await navigator.wakeLock.request("screen"); wake.onrelease = () => { wake = null; }; } catch { wake = null; }
 }
 document.addEventListener("visibilitychange", () => { if (!document.hidden && S?.isMain) keepAwake(); });
+
+// Di perangkat utama posisi dibaca langsung dari pemutar supaya lirik tepat.
+const exact = () => (S?.isMain && ready && loadedPlay === S.playId && seenCue === S.cue && player.getPlayerState() === 1 ? player.getCurrentTime() : position());
+const lyrics = initLyrics({ $, el, store, send, toast, mmss, current, state: () => S, position: exact, toggle: () => $("play").click() });
 
 // ---------- tombol ----------
 $("play").onclick = () => send({ t: S.playing || S.frozen ? "pause" : "play" });

@@ -32,6 +32,16 @@ Tanpa ini, lagu ditambahkan dengan menempel link YouTube. Untuk mencari dari dal
 
 Kuota bawaan Google adalah 100 pencarian per hari. Pencarian yang sama disimpan sehari.
 
+## Lirik dan terjemahan
+
+Lirik diambil dari [LRCLIB](https://lrclib.net) tanpa API key. Terjemahan memakai Workers AI, yang ikut aktif saat
+dipasang di Cloudflare (jatah gratis 10.000 Neuron per hari). Bila jatahnya habis, dan saat `npm run dev`, terjemahan
+memakai MyMemory yang jatah gratisnya kecil. Untuk mencoba Workers AI di komputer sendiri, jalankan `npx wrangler login`,
+lalu `npx wrangler dev`.
+
+Picture in picture menampilkan jendela lirik dengan tombol di Chrome, Edge, dan Firefox terbaru lewat https atau
+localhost. Lewat alamat http biasa, jendelanya hanya menampilkan lirik.
+
 ## Mengembangkan
 
 - `npm run dev` menjalankan di komputer sendiri.
