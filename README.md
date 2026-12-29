@@ -42,7 +42,8 @@ Kuota bawaan Google adalah 100 pencarian per hari. Pencarian yang sama disimpan 
 - **Spotify** tidak didukung: pemutaran penuh butuh Premium, dan kebijakannya melarang pemutaran bersama serta penggabungan
   dengan layanan lain.
 
-Satu lagu hanya bisa ada sekali di antrean.
+Satu lagu hanya bisa ada sekali di antrean. Urutannya bisa diubah siapa saja: geser pegangan titik-titik di kiri lagu,
+ketuk pegangan itu untuk tombol naik dan turun, atau pakai panah atas dan bawah di keyboard.
 
 ## Lirik dan terjemahan
 
@@ -52,7 +53,7 @@ memakai MyMemory yang jatah gratisnya kecil. Untuk mencoba Workers AI di kompute
 lalu `npx wrangler dev`.
 
 Jendela picture in picture bisa berisi lirik atau video. Keduanya lengkap dengan tombol di Chrome, Edge, dan Firefox
-terbaru lewat https atau localhost. Video hanya ada di perangkat utama. Lewat alamat http biasa, jendelanya hanya
+terbaru lewat https atau localhost. Lewat alamat http biasa, jendelanya hanya
 menampilkan lirik.
 
 Di Mac, `npm run mac` menjalankan aplikasi di `http://localhost:8787` untuk Mac itu sendiri dan di alamat Wi-Fi-nya untuk

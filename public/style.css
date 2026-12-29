@@ -83,3 +83,7 @@ body.pip{display:flex;flex-direction:column;height:100vh;overflow:hidden;padding
 .mini{height:100vh;overflow:hidden;background:#120710}.mini iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
 .slot{position:absolute;inset:0}.slot .art{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}.slot iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
 #srcRow{display:flex!important;align-items:center;gap:8px;font-size:14px;font-weight:400!important;color:var(--soft);margin:8px 0 0!important}
+.grip{width:36px;min-height:60px;padding:0;background:none;display:grid;place-items:center;color:var(--soft);cursor:grab;touch-action:none}.now .grip{color:inherit}.grip svg{pointer-events:none}
+.sorting{user-select:none;-webkit-user-select:none}.sorting .song{transition:transform .15s}.sorting .drag{position:relative;z-index:2;transition:none;background:var(--line);box-shadow:0 8px 24px #0008}.sorting .drag.now{background:var(--hot)}.sorting .grip{cursor:grabbing}
+@media(prefers-reduced-motion:reduce){.sorting .song{transition:none}}
+@media(max-width:480px){#queue .song img{width:48px;height:32px}#queue .song{gap:0}#queue .pick{gap:8px;padding:8px 4px}}

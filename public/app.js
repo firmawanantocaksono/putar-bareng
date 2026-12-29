@@ -9,6 +9,7 @@ const NEXT = "M4 6h10v2H4zM4 11h10v2H4zM4 16h6v2H4zM16 12v8l6-4z", BIN = "M6.400
 // pemutar yang dipasang langsung di jendela itu karena alamat asalnya tidak terkirim (error 153).
 const mini = location.pathname === "/mini";
 if (mini) { document.body.className = "mini"; if (window.top === window) location.replace("/"); }
+const GRIP = "M9 4h2v2H9zM13 4h2v2h-2zM9 9h2v2H9zM13 9h2v2h-2zM9 14h2v2H9zM13 14h2v2h-2zM9 19h2v2H9zM13 19h2v2h-2z", UP = "M12 5l7 7-1.400 1.400L13 8.800V19h-2V8.800l-4.600 4.600L5 12z", DOWN = "M12 19l-7-7 1.400-1.400L11 15.200V5h2v10.200l4.600-4.600L19 12z";
 const room = location.pathname.match(/^\/r\/([a-z0-9]{6,24})\/?$/)?.[1];
 
 let id = store.get("pb-id");
@@ -103,6 +104,87 @@ function toast(text) { $("toast").textContent = text; $("toast").hidden = false;
 
 function renderPeople() { $("people").textContent = `${lastPeople.length} orang: ${lastPeople.map((p) => p.name).join(", ")}`; $("people").title = lastPeople.map((p) => p.name).join(", "); }
 
+// ---------- ubah urutan antrean ----------
+let drag = null, moving = null, dragged = 0;
+function move(uid, before) {
+  const item = S.queue.find((x) => x.uid === uid), rest = S.queue.filter((x) => x !== item);
+  const to = before === null ? rest.length : rest.findIndex((x) => x.uid === before);
+  if (item && to >= 0 && S.queue.indexOf(item) !== to) {
+    rest.splice(to, 0, item);
+    S.queue = rest; // langsung tampil di sini, tanpa menunggu jawaban server
+    send({ t: "move", uid, before });
+  }
+  render();
+}
+function nudge(uid, dir) {
+  const i = S.queue.findIndex((x) => x.uid === uid);
+  if (i < 0 || !S.queue[i + dir]) return;
+  move(uid, S.queue[dir < 0 ? i - 1 : i + 2]?.uid ?? null);
+}
+function grab(e, li) {
+  dragged = 0;
+  if (e.button || drag) return;
+  const rows = [...$("queue").children].map((n) => { const r = n.getBoundingClientRect(); return { n, uid: n.dataset.uid, top: r.top + scrollY, h: r.height }; });
+  const from = rows.findIndex((r) => r.n === li);
+  if (from < 0) return;
+  drag = { li, rows, from, to: from, me: rows[from], y0: e.clientY + scrollY, y: e.clientY, id: e.pointerId, on: false };
+  e.currentTarget.setPointerCapture(e.pointerId);
+}
+function dragTo() {
+  const d = drag, last = d.rows.at(-1);
+  const dy = Math.max(d.rows[0].top - d.me.top, Math.min(last.top + last.h - d.me.h - d.me.top, d.y + scrollY - d.y0));
+  if (!d.on) {
+    if (Math.abs(dy) < 5) return;
+    d.on = true;
+    d.li.classList.add("drag"); $("queue").classList.add("sorting");
+    requestAnimationFrame(edge);
+  }
+  // Baris lain bergeser begitu tepi baris yang dibawa melewati tengahnya.
+  const top = d.me.top + dy;
+  d.to = d.from;
+  d.rows.forEach((r, i) => {
+    if (i === d.from) return;
+    const mid = r.top + r.h / 2, shift = i > d.from && top + d.me.h > mid ? -1 : i < d.from && top < mid ? 1 : 0;
+    d.to -= shift;
+    r.n.style.transform = shift ? `translateY(${shift * d.me.h}px)` : "";
+  });
+  d.li.style.transform = `translateY(${dy}px)`;
+}
+/** Gulir halaman saat lagu dibawa ke tepi layar. */
+function edge() {
+  if (!drag?.on) return;
+  const low = document.querySelector("footer").getBoundingClientRect().top - 60;
+  const v = drag.y < 70 ? drag.y - 70 : drag.y > low ? drag.y - low : 0;
+  if (v) { scrollBy(0, Math.max(-14, Math.min(14, v / 4))); dragTo(); }
+  requestAnimationFrame(edge);
+}
+function drop(ok) {
+  const d = drag;
+  if (!d) return;
+  drag = null;
+  if (d.on) dragged = Date.now();
+  $("queue").classList.remove("sorting");
+  queueKey = ""; // gambar ulang, termasuk perubahan dari orang lain selama lagu dibawa
+  if (!d.on || !ok || d.to === d.from) return render();
+  move(d.me.uid, d.rows.filter((r) => r !== d.me)[d.to]?.uid ?? null);
+}
+addEventListener("pointermove", (e) => { if (drag?.id === e.pointerId) { drag.y = e.clientY; dragTo(); } });
+addEventListener("pointerup", (e) => { if (drag?.id === e.pointerId) drop(true); });
+addEventListener("pointercancel", (e) => { if (drag?.id === e.pointerId) drop(false); });
+addEventListener("keydown", (e) => { if (e.key === "Escape") drop(false); });
+function grip(x, li) {
+  const b = iconBtn(GRIP, `Pindahkan: ${x.title}`, () => {
+    if (Date.now() - dragged < 300) return; // klik penutup geseran, bukan ketukan
+    moving = moving === x.uid ? null : x.uid; render();
+  });
+  b.className = "grip";
+  b.title = "Geser untuk memindahkan, atau ketuk untuk tombol naik dan turun";
+  b.setAttribute("aria-expanded", moving === x.uid);
+  b.onpointerdown = (e) => grab(e, li);
+  b.onkeydown = (e) => { const dir = { ArrowUp: -1, ArrowDown: 1 }[e.key]; if (dir) { e.preventDefault(); nudge(x.uid, dir); } };
+  return b;
+}
+
 let queueKey = "";
 function render() {
   const c = current(), on = S.playing || S.frozen;
@@ -126,19 +208,36 @@ function render() {
   $("cover").hidden = !showCover;
   if (showCover && $("cover").dataset.v !== c.videoId) { $("cover").dataset.v = c.videoId; $("cover").src = thumb(c, "hqdefault"); }
 
-  const key = S.current + "|" + S.queue.map((x) => x.uid + x.title).join();
-  if (key !== queueKey) {
+  if (!S.queue[1] || !S.queue.some((x) => x.uid === moving)) moving = null;
+  const key = S.current + "|" + moving + "|" + S.queue.map((x) => x.uid + x.title).join();
+  if (key !== queueKey && !drag) {
     queueKey = key;
-    $("queue").replaceChildren(...S.queue.map((x) => {
+    // Fokus keyboard tetap di tombol yang sama setelah daftar digambar ulang.
+    const was = $("queue").contains(document.activeElement) && document.activeElement, wasUid = was && was.closest("li").dataset.uid, wasClass = was && was.className;
+    $("queue").replaceChildren(...S.queue.map((x, i) => {
       const now = x.uid === S.current;
       const li = el("li", { className: now ? "song now" : "song" },
         el("button", { type: "button", className: "pick", title: "Putar lagu ini", onclick: () => send({ t: "jump", uid: x.uid }) },
           el("img", { src: thumb(x), alt: "", loading: "lazy" }), el("span", {}, el("b", { textContent: x.title }), el("small", { textContent: [x.channel, x.by].filter(Boolean).join(", dari ") }))));
+      li.dataset.uid = x.uid;
+      if (S.queue.length > 1) li.prepend(grip(x, li));
       if (now) li.setAttribute("aria-current", "true");
-      else li.append(iconBtn(NEXT, `Putar berikutnya: ${x.title}`, () => send({ t: "soon", uid: x.uid })));
+      if (moving === x.uid) {
+        const up = iconBtn(UP, `Naikkan: ${x.title}`, () => nudge(x.uid, -1)), down = iconBtn(DOWN, `Turunkan: ${x.title}`, () => nudge(x.uid, 1));
+        up.className += " up"; down.className += " down";
+        up.disabled = !i; down.disabled = i === S.queue.length - 1;
+        li.append(up, down);
+        return li;
+      }
+      if (!now) li.append(iconBtn(NEXT, `Putar berikutnya: ${x.title}`, () => send({ t: "soon", uid: x.uid })));
       li.append(iconBtn(BIN, `Hapus: ${x.title}`, () => send({ t: "remove", uid: x.uid })));
       return li;
     }));
+    if (was) {
+      const li = [...$("queue").children].find((n) => n.dataset.uid === wasUid);
+      const again = li && [...li.querySelectorAll("button")].find((b) => b.className === wasClass && !b.disabled);
+      (again || li?.querySelector(".grip"))?.focus({ preventScroll: !again });
+    }
     $("empty").hidden = S.queue.length > 0;
     $("count").textContent = S.queue.length ? `${S.queue.length} lagu` : "";
     $("shuffle").disabled = S.queue.length < 3;

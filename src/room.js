@@ -226,6 +226,17 @@ export class Room extends DurableObject {
         s.queue.splice(this.index() + 1, 0, item);
         return this.commit(`${item.title} diputar berikutnya`);
       }
+      case "move": { // letakkan sebelum lagu `before`, atau di akhir bila null
+        if (!item || m.before === item.uid) return;
+        const rest = s.queue.filter((x) => x !== item);
+        const to = m.before === null ? rest.length : rest.findIndex((x) => x.uid === m.before);
+        // Lagu tujuan baru saja dihapus orang lain: kembalikan urutan yang benar ke pengirim.
+        if (to < 0) return this.send(ws, { t: "state", state: this.view(ws), now: Date.now(), note: "Antrean baru saja berubah. Coba pindahkan lagi." });
+        if (s.queue.indexOf(item) === to) return;
+        rest.splice(to, 0, item);
+        s.queue = rest;
+        return this.commit(`${who} memindahkan ${item.title}`);
+      }
       case "shuffle": {
         const from = this.index() + 1;
         const rest = s.queue.splice(from);

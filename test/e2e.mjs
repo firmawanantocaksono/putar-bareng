@@ -182,6 +182,46 @@ try {
   await ani.screenshot({ path: SHOTS + "sumber.png" });
   await ani.locator("#queue .pick").first().click(); await until("kembali ke YouTube", async () => (await ani.yt("y.s===1&&!y.m")) && (await budi.yt("y.s===1&&y.m")));
 
+  // Ubah urutan antrean
+  const order = (p) => p.evaluate("[...document.querySelectorAll('#queue li')].map((n) => n.dataset.uid).join()");
+  const same = async (want) => (await order(ani)) === want && (await order(budi)) === want;
+  const shifted = (list, from, to) => { const l = list.split(","); l.splice(to, 0, l.splice(from, 1)[0]); return l.join(); };
+  const grips = (p) => p.locator("#queue .grip");
+  const at = async (p, n) => { const b = await grips(p).nth(n).boundingBox(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; };
+  let list = await order(ani); const total = list.split(",").length;
+  await grips(ani).nth(0).evaluate((n) => n.scrollIntoView({ block: "center" }));
+  let a = await at(ani, 1), z = await at(ani, 3);
+  await ani.mouse.move(a.x, a.y); await ani.mouse.down(); await ani.mouse.move(a.x, a.y + 20); await ani.mouse.move(z.x, z.y + 8, { steps: 6 });
+  await ani.waitForTimeout(200); await ani.screenshot({ path: SHOTS + "urutan.png" });
+  await ani.mouse.up(); list = shifted(list, 1, 3);
+  await until("geser lagu dengan mouse mengubah urutan di semua layar", () => same(list));
+  await until("klik setelah menggeser tidak membuka tombol naik/turun", async () => (await ani.locator("#queue .up").count()) === 0);
+  await until("lagu yang diputar tidak terganggu", async () => (await ani.yt("y.s===1")) && (await ani.locator("#queue li").first().getAttribute("aria-current")) === "true");
+
+  await grips(budi).nth(2).evaluate((n) => n.scrollIntoView({ block: "center" }));
+  const cdp = await budi.context().newCDPSession(budi), touch = (type, y) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x: a.x, y }] });
+  a = await at(budi, 3); z = await at(budi, 1);
+  await touch("touchStart", a.y); for (let i = 1; i <= 6; i++) await touch("touchMove", a.y + ((z.y - 8 - a.y) * i) / 6);
+  await budi.waitForTimeout(200); await budi.screenshot({ path: SHOTS + "urutan-hp.png" });
+  await touch("touchEnd"); list = shifted(list, 3, 1);
+  await until("geser lagu dengan jari di HP", () => same(list));
+
+  await grips(budi).nth(1).tap(); await budi.locator("#queue .down").tap(); list = shifted(list, 1, 2);
+  await until("tombol turun memindahkan satu langkah", () => same(list));
+  await budi.screenshot({ path: SHOTS + "urutan-tombol.png" });
+  await budi.locator("#queue .up").tap(); list = shifted(list, 2, 1); await until("tombol naik memindahkan satu langkah", () => same(list));
+  await grips(budi).nth(1).tap(); await until("tombol naik/turun bisa ditutup", async () => (await budi.locator("#queue .up").count()) === 0);
+  await grips(ani).nth(total - 2).focus(); await ani.keyboard.press("ArrowDown"); list = shifted(list, total - 2, total - 1);
+  await until("panah keyboard memindahkan ke paling akhir", () => same(list));
+  await ani.keyboard.press("ArrowUp"); list = shifted(list, total - 1, total - 2); await until("fokus keyboard tetap di lagu yang dipindah", () => same(list));
+
+  await grips(ani).nth(0).evaluate((n) => n.scrollIntoView({ block: "center" })); a = await at(ani, 1); z = await at(ani, 2);
+  await ani.mouse.move(a.x, a.y); await ani.mouse.down(); await ani.mouse.move(z.x, z.y + 8, { steps: 4 });
+  await budi.locator("#queue li").last().locator(".icon").last().click(); await until("orang lain menghapus lagu di tengah geseran", async () => (await budi.locator("#queue li").count()) === total - 1);
+  await ani.mouse.up(); list = shifted(list.split(",").slice(0, -1).join(), 1, 2); await until("geseran tetap benar walau antrean berubah", () => same(list));
+  a = await at(ani, 1); await ani.mouse.move(a.x, a.y); await ani.mouse.down(); await ani.mouse.move(a.x, a.y + 90, { steps: 4 }); await ani.keyboard.press("Escape"); await ani.mouse.up();
+  await until("Escape membatalkan geseran", () => same(list));
+
   // Tamu iseng langsung lewat WebSocket
   const raw = new WebSocket(`ws://localhost:${PORT}/ws/${path.split("/")[2]}`); const got = [];
   raw.onmessage = (e) => got.push(e.data); await new Promise((r) => raw.onopen = r);
