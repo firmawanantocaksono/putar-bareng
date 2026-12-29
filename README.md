@@ -44,7 +44,8 @@ terbaru lewat https atau localhost. Video hanya ada di perangkat utama. Lewat al
 menampilkan lirik.
 
 Di Mac, `npm run mac` menjalankan aplikasi di `http://localhost:8787` untuk Mac itu sendiri dan di alamat Wi-Fi-nya untuk
-HP, tanpa membukanya di jaringan lain.
+HP, tanpa membukanya di jaringan lain. Perangkat utama sebaiknya memakai localhost, karena YouTube menolak sebagian video musik
+di alamat IP.
 
 ## Mengembangkan
 
