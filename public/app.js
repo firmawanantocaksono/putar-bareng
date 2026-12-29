@@ -107,7 +107,7 @@ function render() {
   $("cover").hidden = !showCover;
   if (showCover && $("cover").dataset.v !== c.videoId) { $("cover").dataset.v = c.videoId; $("cover").src = thumb(c.videoId, "hqdefault"); }
 
-  const key = S.current + "|" + S.queue.map((x) => x.uid).join();
+  const key = S.current + "|" + S.queue.map((x) => x.uid + x.title).join();
   if (key !== queueKey) {
     queueKey = key;
     $("queue").replaceChildren(...S.queue.map((x) => {
@@ -198,11 +198,13 @@ function onError(e) {
 function report(force) {
   if (!ready || !S?.isMain || loadedPlay !== S.playId || seenCue !== S.cue || player.getPlayerState() !== 1) return;
   const pos = player.getCurrentTime(), dur = player.getDuration();
+  const d = player.getVideoData?.(), c = current();
+  if (c?.title === "Video YouTube" && d?.title && d.video_id === c.videoId) send({ t: "meta", playId: S.playId, title: d.title, channel: d.author });
   if (Math.abs(pos - position()) > 1.5 || (dur > 0 && Math.abs(dur - S.dur) > 1)) send({ t: "at", playId: S.playId, cue: S.cue, pos, dur });
 }
 setInterval(() => {
   report();
-  if (waiting && Date.now() - waiting > 3000 && S?.playing && S.isMain) hint("Browser menahan suara. Ketuk video di atas untuk mulai.");
+  if (waiting && Date.now() - waiting > 3000 && S?.playing && S.isMain && player?.getPlayerState?.() !== 3) hint("Browser menahan suara. Ketuk video di atas untuk mulai.");
 }, 2000);
 function stopPlayer() {
   if (player) {

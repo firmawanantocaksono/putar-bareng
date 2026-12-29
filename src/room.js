@@ -1,5 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
-import { parseLink, lookupVideo, playlist } from "./youtube.js";
+import { NO_TITLE, parseLink, lookupVideo, playlist } from "./youtube.js";
 
 const MAX_QUEUE = 300;
 const MAX_PEOPLE = 100;
@@ -256,6 +256,14 @@ export class Room extends DurableObject {
         if (Number.isFinite(m.dur) && m.dur > 0) s.dur = m.dur;
         this.setPlaying(s.playing, m.pos);
         return this.commit();
+      case "meta": { // judul dari pemutar, bila pencarian judul di server gagal
+        const now = s.queue[this.index()];
+        const title = clean(m.title, 200);
+        if (!me.main || m.playId !== s.playId || !now || now.title !== NO_TITLE || !title) return;
+        now.title = title;
+        now.channel = clean(m.channel, 100);
+        return this.commit();
+      }
       case "ended":
         if (!me.main || m.playId !== s.playId) return;
         this.finish();

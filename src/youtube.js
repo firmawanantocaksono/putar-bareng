@@ -1,4 +1,5 @@
 // Semua akses ke YouTube dari sisi server ada di sini.
+export const NO_TITLE = "Video YouTube";
 const ID = /^[\w-]{11}$/;
 
 /** Ubah teks/link apa pun menjadi { videoId } atau { playlistId }, atau null. */
@@ -27,13 +28,13 @@ export async function lookupVideo(env, videoId) {
   try {
     res = await fetch(`${base}?format=json&url=${target}`, { signal: AbortSignal.timeout(6000) });
   } catch {
-    return { videoId, title: "Video YouTube", channel: "" };
+    return { videoId, title: NO_TITLE, channel: "" };
   }
   if (res.status === 401 || res.status === 403) return { error: "Pemilik video ini tidak mengizinkan pemutaran di luar YouTube." };
   if (res.status === 400 || res.status === 404) return { error: "Video tidak ditemukan. Periksa lagi link-nya." };
-  if (!res.ok) return { videoId, title: "Video YouTube", channel: "" };
+  if (!res.ok) return { videoId, title: NO_TITLE, channel: "" };
   const d = await res.json().catch(() => ({}));
-  return { videoId, title: String(d.title || "Video YouTube").slice(0, 200), channel: String(d.author_name || "").slice(0, 100) };
+  return { videoId, title: String(d.title || NO_TITLE).slice(0, 200), channel: String(d.author_name || "").slice(0, 100) };
 }
 
 const decode = (s) => String(s || "")

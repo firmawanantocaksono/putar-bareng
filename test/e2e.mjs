@@ -11,6 +11,7 @@ const TITLES = { aaaaaaaaaa1: "Senja di Kota Tua", aaaaaaaaaa2: "Jalan Pulang (O
 const fake = createServer((q, r) => {
   const v = decodeURIComponent(q.url).match(/watch\?v=([\w-]{11})/)?.[1];
   if (v === "blocked0000") { r.writeHead(401); return r.end(); }
+  if (v === "gagal000000") { r.writeHead(500); return r.end(); }
   if (!TITLES[v]) { r.writeHead(404); return r.end(); }
   r.end(JSON.stringify({ title: TITLES[v], author_name: "Kanal Contoh" }));
 }).listen(FAKE);
@@ -21,7 +22,7 @@ let log = ""; dev.stdout.on("data", (d) => log += d); dev.stderr.on("data", (d) 
 const YT = `window.YT={Player:class{constructor(id,o){this.o=o;this.s=-1;this.p=0;this.d=100;this.v=100;this.calls=[];window.fakePlayer=this;const f=document.createElement('iframe');f.id=id;document.getElementById(id).replaceWith(f);this.f=f;setInterval(()=>{if(this.s===1)this.p+=.1},100);setTimeout(()=>o.events.onReady({target:this}),20)}
 set(s){this.s=s;setTimeout(()=>this.o.events.onStateChange({data:s}),10)}
 loadVideoById(a){this.vid=a.videoId;this.p=a.startSeconds||0;this.set(1)}cueVideoById(a){this.vid=a.videoId;this.p=a.startSeconds||0;this.set(5)}
-playVideo(){this.set(1)}pauseVideo(){this.set(2)}seekTo(p){this.p=p}setVolume(v){this.v=v}getVolume(){return this.v}getPlayerState(){return this.s}getCurrentTime(){return this.p}getDuration(){return this.d}destroy(){this.s=-9;this.f.remove();window.fakePlayer=null}}};onYouTubeIframeAPIReady()`;
+playVideo(){this.set(1)}pauseVideo(){this.set(2)}seekTo(p){this.p=p}setVolume(v){this.v=v}getVolume(){return this.v}getPlayerState(){return this.s}getCurrentTime(){return this.p}getDuration(){return this.d}getVideoData(){return{video_id:this.vid,title:"Judul dari pemutar",author:"Kanal"}}destroy(){this.s=-9;this.f.remove();window.fakePlayer=null}}};onYouTubeIframeAPIReady()`;
 
 let n = 0, bad = 0, browser;
 const until = async (label, fn) => {
@@ -97,6 +98,9 @@ try {
   await budi.click("#take"); await until("suara pindah ke perangkat lain", () => budi.yt("y.vid==='aaaaaaaaaa4'&&y.s===1"));
   await until("pembuat ruang bisa mengambil kembali", async () => ani.isVisible("#take"));
   await ani.click("#take"); await until("suara kembali ke pembuat ruang", async () => (await ani.yt("y.s===1")) && !(await budi.yt("true")));
+
+  await budi.add("https://youtu.be/gagal000000"); await until("lagu tanpa judul tetap masuk", async () => (await budi.locator("#queue li").last().textContent()).includes("Video YouTube"));
+  await budi.locator("#queue .pick").last().click(); await until("judul dilengkapi dari pemutar", async () => (await budi.textContent("#title")) === "Judul dari pemutar");
 
   // Tamu iseng langsung lewat WebSocket
   const raw = new WebSocket(`ws://localhost:${PORT}/ws/${path.split("/")[2]}`); const got = [];
