@@ -26,7 +26,7 @@ const state = "/tmp/pb-state"; rmSync(state, { recursive: true, force: true });
 const dev = spawn("npx", ["wrangler", "dev", "--local", "--port", PORT, "--persist-to", state, "--var", `OEMBED_URL:http://localhost:${FAKE}/oembed`, "--var", `LRCLIB_URL:http://localhost:${FAKE}/lrc`, "--var", `MYMEMORY_URL:http://localhost:${FAKE}/mm`], { detached: true, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, WRANGLER_SEND_METRICS: "false", CI: "1" } });
 let log = ""; dev.stdout.on("data", (d) => log += d); dev.stderr.on("data", (d) => log += d);
 
-const YT = `window.YT={Player:class{constructor(id,o){this.o=o;this.s=-1;this.p=0;this.d=100;this.v=100;this.calls=[];window.fakePlayer=this;const f=document.createElement('iframe');f.id=id;document.getElementById(id).replaceWith(f);this.f=f;setInterval(()=>{if(this.s===1)this.p+=.1},100);setTimeout(()=>o.events.onReady({target:this}),20)}
+const YT = `window.YT={Player:class{constructor(id,o){this.o=o;this.s=-1;this.p=0;this.d=100;this.v=100;this.calls=[];window.fakePlayer=this;const f=document.createElement('iframe');id.replaceWith(f);this.f=f;setInterval(()=>{if(this.s===1)this.p+=.1},100);setTimeout(()=>o.events.onReady({target:this}),20)}
 set(s){this.s=s;setTimeout(()=>this.o.events.onStateChange({data:s}),10)}
 loadVideoById(a){this.vid=a.videoId;this.p=a.startSeconds||0;this.set(1)}cueVideoById(a){this.vid=a.videoId;this.p=a.startSeconds||0;this.set(5)}
 playVideo(){this.set(1)}pauseVideo(){this.set(2)}seekTo(p){this.p=p}setVolume(v){this.v=v}getVolume(){return this.v}getPlayerState(){return this.s}getCurrentTime(){return this.p}getDuration(){return this.d}getVideoData(){return{video_id:this.vid,title:"Judul dari pemutar",author:"Kanal"}}destroy(){this.s=-9;this.f.remove();window.fakePlayer=null}}};onYouTubeIframeAPIReady()`;
@@ -47,7 +47,7 @@ async function person(name, path, opt = {}) {
   p.on("pageerror", (e) => errors.push(`${name}: ${e}`));
   await p.goto(BASE + path);
   p.enter = async () => { await p.fill("#name", name); await p.click("#joinForm button"); await p.waitForSelector("#app:not([hidden])"); };
-  p.yt = (f) => p.evaluate(`(()=>{const y=window.fakePlayer;return y&&(${f})})()`);
+  p.yt = (f) => p.evaluate(`(()=>{const y=window.fakePlayer||window.documentPictureInPicture?.window?.document.querySelector('iframe')?.contentWindow.fakePlayer;return y&&(${f})})()`);
   p.add = async (l) => { await p.fill("#q", l); await p.click("#addBtn"); };
   return p;
 }
@@ -130,6 +130,17 @@ try {
   await until("jendela picture in picture berisi lirik", async () => (await ani.evaluate("documentPictureInPicture.window?.document.querySelectorAll('.ln').length")) === 20);
   await ani.evaluate("documentPictureInPicture.window.document.getElementById('pp').click()"); await until("jeda dari jendela picture in picture", () => ani.yt("y.s===2"));
   if (w2) await w2.setViewportSize({ width: 380, height: 420 }).then(() => w2.waitForTimeout(400)).then(() => w2.screenshot({ path: SHOTS + "pip.png" })).catch(() => {});
+  const inPip = (f) => ani.evaluate(`(()=>{const w=documentPictureInPicture.window,v=w.document.querySelector('iframe')?.contentWindow.fakePlayer;return ${f}})()`);
+  await ani.evaluate("documentPictureInPicture.window.document.getElementById('pp').click()"); await until("putar lagi dari jendela kecil", () => ani.yt("y.s===1"));
+  await ani.selectOption("#pipMode", "video");
+  await until("video pindah ke jendela kecil dan lanjut dari posisi yang sama", async () => (await inPip("v&&v.s===1&&v.vid==='aaaaaaaaaa1'&&v.p>=49")) && (await ani.evaluate("!window.fakePlayer")) && (await ani.isVisible("#blank")));
+  await budi.click("#play"); await until("remote mengendalikan video di jendela kecil", () => inPip("v.s===2")); await budi.click("#play"); await until("lanjut lagi di jendela kecil", () => inPip("v.s===1"));
+  if (w2) await w2.setViewportSize({ width: 480, height: 380 }).then(() => w2.screenshot({ path: SHOTS + "pip-video.png" })).catch(() => {});
+  await ani.evaluate("documentPictureInPicture.window.document.getElementById('pm').click()");
+  await until("ganti ke lirik dari jendela kecil", async () => (await inPip("w.document.querySelectorAll('.ln').length")) === 20 && (await ani.evaluate("window.fakePlayer?.s===1")) && (await ani.inputValue("#pipMode")) === "lyrics");
+  await ani.selectOption("#pipMode", "video"); await until("kembali ke video", () => inPip("v&&v.s===1"));
+  await ani.click("#pip"); await until("video kembali ke halaman saat jendela ditutup", () => ani.evaluate("window.fakePlayer?.s===1&&!documentPictureInPicture.window"));
+  await ani.selectOption("#pipMode", "lyrics"); await ani.click("#pip"); await until("jendela lirik bisa dibuka lagi", async () => !!(await ani.evaluate("documentPictureInPicture.window")));
   await ani.click("#pip"); await until("jendela picture in picture ditutup", async () => (await ani.evaluate("documentPictureInPicture.window")) === null);
   await budi.fill("#lyq", "versi lain"); await budi.click("#lyForm button"); await budi.click("#lyResults button");
   await until("lirik pilihan berlaku untuk semua", async () => (await ani.textContent("#lines")).includes("versi lain"));

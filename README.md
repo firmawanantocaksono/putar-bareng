@@ -39,8 +39,12 @@ dipasang di Cloudflare (jatah gratis 10.000 Neuron per hari). Bila jatahnya habi
 memakai MyMemory yang jatah gratisnya kecil. Untuk mencoba Workers AI di komputer sendiri, jalankan `npx wrangler login`,
 lalu `npx wrangler dev`.
 
-Picture in picture menampilkan jendela lirik dengan tombol di Chrome, Edge, dan Firefox terbaru lewat https atau
-localhost. Lewat alamat http biasa, jendelanya hanya menampilkan lirik.
+Jendela picture in picture bisa berisi lirik atau video. Keduanya lengkap dengan tombol di Chrome, Edge, dan Firefox
+terbaru lewat https atau localhost. Video hanya ada di perangkat utama. Lewat alamat http biasa, jendelanya hanya
+menampilkan lirik.
+
+Di Mac, `npm run mac` menjalankan aplikasi di `http://localhost:8787` untuk Mac itu sendiri dan di alamat Wi-Fi-nya untuk
+HP, tanpa membukanya di jaringan lain.
 
 ## Mengembangkan
 

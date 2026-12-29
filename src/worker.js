@@ -15,7 +15,7 @@ export default {
       return env.ROOMS.get(env.ROOMS.idFromName(ws[1])).fetch(req);
     }
 
-    if (url.pathname === "/api/config") return json({ search: !!env.YOUTUBE_API_KEY });
+    if (url.pathname === "/api/config") return json({ search: !!env.YOUTUBE_API_KEY, publicUrl: env.PUBLIC_URL || null });
 
     if (url.pathname === "/api/search") {
       if (!env.YOUTUBE_API_KEY) return json({ error: "Pencarian belum diaktifkan." }, 503);

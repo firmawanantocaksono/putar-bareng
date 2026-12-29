@@ -1,7 +1,7 @@
-// Panel lirik, terjemahan, dan jendela picture in picture.
+// Panel lirik, terjemahan, dan jendela picture in picture (isinya lirik atau video).
 const LANGS = { id: "Indonesia", en: "Inggris", ms: "Melayu", jv: "Jawa", su: "Sunda", ja: "Jepang", ko: "Korea", zh: "Mandarin", ar: "Arab", hi: "Hindi", es: "Spanyol", fr: "Prancis", de: "Jerman", pt: "Portugis", th: "Thai", vi: "Vietnam" };
 
-export function initLyrics({ $, el, store, send, toast, mmss, current, state, position, toggle }) {
+export function initLyrics({ $, el, store, send, toast, mmss, current, state, position, moveVideo, toggle }) {
   let video = null, asked = null, data = null, tr = null, lang = store.get("pb-lang") || "", at = -1;
   const views = new Set();
 
@@ -55,7 +55,8 @@ export function initLyrics({ $, el, store, send, toast, mmss, current, state, po
     }
     // Durasi dipakai untuk memilih versi lirik yang tepat, jadi tunggu sampai diketahui.
     if (c && !asked && state().dur > 0) { asked = video; message("Mencari lirik…"); send({ t: "lyrics", v: video }); }
-    if (win) { win.document.getElementById("pt").textContent = c?.title || "Belum ada lagu"; win.document.getElementById("pp").textContent = state().playing || state().frozen ? "Jeda" : "Putar"; }
+    if (win && shown === "video" && !state().isMain) fill("lyrics");
+    if (win) { win.document.getElementById("pp").textContent = state().playing || state().frozen ? "Jeda" : "Putar"; }
     draw();
   }
   function translate() {
@@ -98,30 +99,59 @@ export function initLyrics({ $, el, store, send, toast, mmss, current, state, po
   $("lang").value = lang in LANGS ? lang : (lang = "");
   $("lang").onchange = () => { lang = $("lang").value; store.set("pb-lang", lang); translate(); };
 
-  function tick() { const i = find(); if (i !== at) { at = i; views.forEach((v) => mark(v)); } draw(); }
+  function tick() { const i = find(); if (i !== at) { at = i; views.forEach((v) => mark(v)); } if (win) win.document.getElementById("pt").textContent = (shown === "video" && $("hint").textContent) || current()?.title || "Belum ada lagu"; draw(); }
   setInterval(tick, 250);
   let worker = null;
   const fast = (on) => { if (on && !worker) { worker = new Worker("/tick.js"); worker.onmessage = tick; } if (!on) { worker?.terminate(); worker = null; } };
 
   // ---------- picture in picture ----------
-  let win = null, video2 = null, ctx = null;
+  let win = null, area = null, shown = "", mode = store.get("pb-pip") === "video" ? "video" : "lyrics", video2 = null, ctx = null;
   const docPip = window.documentPictureInPicture;
+  function note(text) { $("pipNote").textContent = text; $("pipNote").hidden = !text; }
+  /** Isi jendela kecil dengan lirik atau video; bisa diganti saat jendelanya terbuka. */
+  function fill(want) {
+    if (want === "video" && !state()?.isMain) { toast("Video hanya ada di perangkat utama, jadi di sini yang tampil lirik."); want = "lyrics"; }
+    if (want === shown) return;
+    const d = win.document;
+    views.forEach((v) => { if (v.box !== $("lines")) views.delete(v); });
+    if (shown === "video") moveVideo();
+    shown = want;
+    if (want === "video") {
+      const f = Object.assign(d.createElement("iframe"), { src: location.origin + "/mini", allow: "autoplay; encrypted-media; picture-in-picture", title: "Video YouTube" });
+      f.onload = () => { if (win && shown === "video" && f.isConnected) moveVideo(f.contentWindow, f.contentDocument.body); };
+      area.replaceChildren(f);
+    } else {
+      const box = Object.assign(d.createElement("div"), { className: "lines" });
+      area.replaceChildren(box);
+      paint(makeView(box));
+    }
+    d.getElementById("pm").textContent = want === "video" ? "Lihat lirik" : "Lihat video";
+    d.getElementById("pm").hidden = !state()?.isMain;
+  }
+  function choose(want) { mode = want; store.set("pb-pip", mode); $("pipMode").value = mode; note(""); if (win) fill(mode); }
   async function openWindow() {
-    win = await docPip.requestWindow({ width: 380, height: 420 });
+    win = await docPip.requestWindow(mode === "video" ? { width: 480, height: 380 } : { width: 380, height: 420 });
     const d = win.document;
     // Aturan gaya disalin langsung supaya jendela kecil tidak perlu mengunduh berkas lagi.
     const css = [...document.styleSheets].flatMap((s) => { try { return [...s.cssRules].map((r) => r.cssText); } catch { return []; } }).join("\n");
     d.head.append(Object.assign(d.createElement("style"), { textContent: css }));
-    d.title = "Lirik";
+    d.title = "Putar Bareng";
     d.body.className = "pip";
-    const title = Object.assign(d.createElement("b"), { id: "pt" }), box = Object.assign(d.createElement("div"), { className: "lines" }), bar = Object.assign(d.createElement("div"), { className: "buttons bar" });
+    const title = Object.assign(d.createElement("b"), { id: "pt" }), bar = Object.assign(d.createElement("div"), { className: "buttons bar" });
     const btn = (text, fn, id = "") => Object.assign(d.createElement("button"), { textContent: text, onclick: fn, id });
-    bar.append(btn("Sebelumnya", () => send({ t: "prev" })), btn("Putar", toggle, "pp"), btn("Berikutnya", () => send({ t: "next" })));
-    d.body.append(title, box, bar);
-    const v = makeView(box);
-    paint(v); update(); fast(true); label();
-    win.addEventListener("resize", () => mark(v, "instant"));
-    win.addEventListener("pagehide", () => { views.delete(v); win = null; fast(false); label(); });
+    bar.append(btn("Sebelumnya", () => send({ t: "prev" })), btn("Putar", toggle, "pp"), btn("Berikutnya", () => send({ t: "next" })), btn("", () => choose(shown === "video" ? "lyrics" : "video"), "pm"));
+    area = Object.assign(d.createElement("div"), { className: "area" });
+    d.body.append(title, area, bar);
+    shown = "";
+    fill(mode); update(); tick(); fast(true); label();
+    win.addEventListener("resize", () => views.forEach((v) => mark(v, "instant")));
+    win.addEventListener("pagehide", () => {
+      const was = shown;
+      win = null; shown = "";
+      views.forEach((v) => { if (v.box !== $("lines")) views.delete(v); });
+      if (was === "video") moveVideo();
+      fast(false); label();
+    });
   }
 
   // Cadangan untuk browser tanpa jendela PiP dan untuk alamat http: lirik digambar ke video.
@@ -160,13 +190,19 @@ export function initLyrics({ $, el, store, send, toast, mmss, current, state, po
     } else text($("lyMsg").textContent || "Lirik ini tidak punya penanda waktu.", 220, 36, "#d3aeb0", 500, 4);
   }
 
-  function label() { $("pip").textContent = win || document.pictureInPictureElement ? "Tutup jendela lirik" : "Picture in picture"; }
+  function label() { $("pip").textContent = win || document.pictureInPictureElement ? "Tutup jendela" : "Picture in picture"; }
   if (canVideo) document.addEventListener("click", prepareVideo, { once: true });
+  $("pipMode").value = mode;
+  $("pipMode").onchange = () => choose($("pipMode").value);
   $("pip").onclick = async () => {
+    note("");
     try {
       if (win) return win.close();
       if (document.pictureInPictureElement) return await document.exitPictureInPicture();
       if (docPip) return await openWindow();
+      if (mode === "video") return note(state()?.isMain
+        ? `Di alamat atau browser ini, buka videonya dari pemutar YouTube: klik kanan dua kali pada video di atas, lalu pilih "Picture in picture". Tombol ini bisa membukanya langsung di Chrome lewat https${/^[\d.]+$/.test(location.hostname) ? ` atau http://localhost:${location.port} di komputer yang menjalankan aplikasinya` : ""}.`
+        : "Video hanya ada di perangkat utama. Pilih jendela lirik untuk perangkat ini.");
       if (canVideo) return await video2.requestPictureInPicture();
       toast("Browser ini belum mendukung picture in picture. Coba Chrome atau Edge di komputer.");
     } catch { toast("Picture in picture tidak bisa dibuka. Coba klik sekali lagi."); }

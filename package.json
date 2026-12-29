@@ -1,10 +1,11 @@
 {
   "name": "putar-bareng",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "wrangler dev --local --ip 0.0.0.0 --port 8787",
+    "mac": "IP=${IP:-$(ipconfig getifaddr en0)}; node -e \"const n=require('net');n.createServer(a=>{const b=n.connect(8787,process.argv[1]);a.pipe(b).pipe(a);a.on('error',()=>b.destroy());b.on('error',()=>a.destroy())}).listen(8787,'127.0.0.1')\" $IP & IP=${IP:-$(ipconfig getifaddr en0)}; wrangler dev --local --ip $IP --port 8787 --var PUBLIC_URL:http://$IP:8787",
     "deploy": "wrangler deploy",
     "test": "node test/unit.mjs && node test/e2e.mjs"
   },

@@ -4,16 +4,23 @@ const $ = (id) => document.getElementById(id);
 const store = { get: (k) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
 const PLAY = "M8 5v14l11-7z", PAUSE = "M6 5h4v14H6zM14 5h4v14h-4z";
 const NEXT = "M4 6h10v2H4zM4 11h10v2H4zM4 16h6v2H4zM16 12v8l6-4z", BIN = "M6.400 5 5 6.400 10.600 12 5 17.600 6.400 19 12 13.400 17.600 19 19 17.600 13.400 12 19 6.400 17.600 5 12 10.600z", PLUS = "M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z";
+// "/mini" adalah halaman kosong untuk pemutar di jendela picture in picture. YouTube menolak
+// pemutar yang dipasang langsung di jendela itu karena alamat asalnya tidak terkirim (error 153).
+const mini = location.pathname === "/mini";
+if (mini) { document.body.className = "mini"; if (window.top === window) location.replace("/"); }
 const room = location.pathname.match(/^\/r\/([a-z0-9]{6,24})\/?$/)?.[1];
 
 let id = store.get("pb-id");
 if (!id) { id = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join(""); store.set("pb-id", id); }
 
+let publicUrl = location.origin, host = { win: window, box: $("screen") }, slot = null;
 let S = null, ws = null, offset = 0, name = "", retry = 0, canSearch = false, lastPeople = [];
 let player = null, ready = false, loadedPlay = null, seenCue = null, seeking = false, volTouched = 0, waiting = 0, wake = null;
 
 // ---------- halaman awal ----------
-if (!room) {
+if (mini) {
+  // tidak ada yang ditampilkan; pemutar dipasang oleh halaman utama
+} else if (!room) {
   $("home").hidden = false;
   $("create").onclick = () => {
     const abc = "abcdefghijkmnpqrstuvwxyz23456789";
@@ -34,7 +41,7 @@ if (!room) {
     connect();
   };
   fetch("/api/config").then((r) => r.json()).then((c) => {
-    canSearch = c.search;
+    canSearch = c.search; publicUrl = c.publicUrl || publicUrl;
     if (canSearch) { $("qLabel").textContent = "Cari lagu atau tempel link YouTube"; $("q").placeholder = "Judul, penyanyi, atau link"; $("addBtn").textContent = "Cari"; $("ytlink").hidden = true; }
   }).catch(() => {});
 }
@@ -97,7 +104,9 @@ function render() {
   $("title").textContent = c ? c.title : "";
   $("by").textContent = c ? [c.channel, `ditambahkan ${c.by}`].filter(Boolean).join(", ") : "";
   document.title = c && S.playing ? `${c.title} | Putar Bareng` : "Putar Bareng";
-  $("blank").hidden = !!c;
+  const away = host.win !== window && S.isMain;
+  $("blank").hidden = !!c && !away;
+  $("blank").textContent = c ? "Video tampil di jendela kecil" : "Belum ada lagu";
   $("playIcon").setAttribute("d", on ? PAUSE : PLAY);
   $("play").setAttribute("aria-label", on ? "Jeda" : "Putar");
   for (const b of ["play", "next", "prev", "seek"]) $(b).disabled = !S.queue.length;
@@ -138,12 +147,18 @@ function tick() {
 setInterval(tick, 500);
 
 // ---------- pemutar YouTube (hanya di perangkat utama) ----------
-let apiLoading;
-function loadApi() {
-  return apiLoading ||= new Promise((ok, fail) => {
-    window.onYouTubeIframeAPIReady = ok;
-    document.head.append(el("script", { src: "https://www.youtube.com/iframe_api", onerror: () => { apiLoading = null; fail(); } }));
+function loadApi(w) {
+  return w.ytLoading ||= new Promise((ok, fail) => {
+    w.onYouTubeIframeAPIReady = ok;
+    w.document.head.append(Object.assign(w.document.createElement("script"), { src: "https://www.youtube.com/iframe_api", onerror: () => { w.ytLoading = null; fail(); } }));
   });
+}
+/** Pindahkan pemutar ke jendela lain, atau kembali ke halaman bila tanpa argumen. */
+function moveVideo(win, box) {
+  if (!win && host.win === window) return;
+  stopPlayer();
+  host = win ? { win, box } : { win: window, box: $("screen") };
+  if (S) { render(); drive(); }
 }
 async function drive() {
   if (!S.isMain) return stopPlayer();
@@ -151,12 +166,20 @@ async function drive() {
   if (!c) return stopPlayer();
   keepAwake();
   if (!player) {
-    try { await loadApi(); } catch { return hint("YouTube tidak bisa dimuat. Periksa internet, lalu muat ulang halaman."); }
-    if (player || !S.isMain || !current()) return;
-    player = new YT.Player("player", {
+    const h = host;
+    try { await loadApi(h.win); } catch { return hint("YouTube tidak bisa dimuat. Periksa internet, lalu muat ulang halaman."); }
+    if (player || h !== host || !S.isMain || !current()) return;
+    slot = h.win.document.createElement("div");
+    const inner = slot.appendChild(h.win.document.createElement("div"));
+    h.box.prepend(slot);
+    const p = player = new h.win.YT.Player(inner, {
       width: "100%", height: "100%",
       playerVars: { autoplay: 0, controls: 1, playsinline: 1, rel: 0, origin: location.origin },
-      events: { onReady: () => { ready = true; apply(); }, onStateChange, onError },
+      events: {
+        onReady: () => { if (p === player) { ready = true; apply(); } },
+        onStateChange: (e) => { if (p === player) onStateChange(e); },
+        onError: (e) => { if (p === player) onError(e); },
+      },
     });
     return;
   }
@@ -207,12 +230,13 @@ function report(force) {
 }
 setInterval(() => {
   report();
-  if (waiting && Date.now() - waiting > 3000 && S?.playing && S.isMain && player?.getPlayerState?.() !== 3) hint("Browser menahan suara. Ketuk video di atas untuk mulai.");
+  if (waiting && Date.now() - waiting > 3000 && S?.playing && S.isMain && player?.getPlayerState?.() !== 3) hint("Browser menahan suara. Ketuk videonya untuk mulai.");
 }, 2000);
 function stopPlayer() {
   if (player) {
-    player.destroy(); player = null; ready = false; loadedPlay = null;
-    if (!$("player")) $("screen").prepend(el("div", { id: "player" }));
+    try { player.destroy(); } catch {} // jendelanya mungkin sudah ditutup
+    slot?.remove();
+    player = slot = null; ready = false; loadedPlay = null;
   }
   waiting = 0; hint("");
   wake?.release?.(); wake = null;
@@ -227,7 +251,7 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden && S?
 
 // Di perangkat utama posisi dibaca langsung dari pemutar supaya lirik tepat.
 const exact = () => (S?.isMain && ready && loadedPlay === S.playId && seenCue === S.cue && player.getPlayerState() === 1 ? player.getCurrentTime() : position());
-const lyrics = initLyrics({ $, el, store, send, toast, mmss, current, state: () => S, position: exact, toggle: () => $("play").click() });
+const lyrics = initLyrics({ $, el, store, send, toast, mmss, current, state: () => S, position: exact, moveVideo, toggle: () => $("play").click() });
 
 // ---------- tombol ----------
 $("play").onclick = () => send({ t: S.playing || S.frozen ? "pause" : "play" });
@@ -243,7 +267,7 @@ let volTimer;
 $("volume").oninput = () => { volTouched = Date.now(); clearTimeout(volTimer); volTimer = setTimeout(() => send({ t: "volume", v: +$("volume").value }), 150); };
 
 $("share").onclick = async () => {
-  const url = `${location.origin}/r/${room}`;
+  const url = `${publicUrl}/r/${room}`;
   if (navigator.share && matchMedia("(pointer:coarse)").matches) { try { return await navigator.share({ title: "Putar Bareng", text: "Yuk isi antrean musiknya:", url }); } catch (e) { if (e.name === "AbortError") return; } }
   try { await navigator.clipboard.writeText(url); toast("Link sudah disalin. Kirim ke teman-temanmu."); } catch { toast(url); }
 };

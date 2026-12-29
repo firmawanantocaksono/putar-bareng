@@ -78,5 +78,6 @@ select{font:inherit;color:var(--ink);background:var(--line);border:0;border-radi
 #pipVideo{position:fixed;right:0;bottom:0;width:2px;height:2px;opacity:.01;pointer-events:none;z-index:-1}
 body.pip{display:flex;flex-direction:column;height:100vh;overflow:hidden;padding:12px;gap:8px}
 .pip b{font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:none}
-.pip .lines{flex:1;height:auto!important;margin:0;scrollbar-width:none}.pip .buttons{justify-content:center;flex:none}
-.pip .buttons button{width:auto;height:44px;border-radius:22px;padding:0 14px;background:var(--line)}.pip #pp{background:var(--hot);color:var(--on)}
+.pip .area{flex:1;min-height:0;display:flex}.pip iframe{flex:1;width:100%;border:0;border-radius:8px;background:#120710}.pip .lines{flex:1;height:auto!important;margin:0;scrollbar-width:none}.pip .buttons{justify-content:center;gap:6px;flex:none}
+.pip .buttons button{width:auto;height:44px;border-radius:22px;padding:0 11px;font-size:14px;background:var(--line)}.pip #pp{background:var(--hot);color:var(--on)}
+.mini{height:100vh;overflow:hidden;background:#120710}.mini iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
