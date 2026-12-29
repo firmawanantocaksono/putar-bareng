@@ -113,7 +113,7 @@ function render() {
   $("repeat").setAttribute("aria-pressed", S.repeat);
   if (Date.now() - volTouched > 1500) $("volume").value = S.volume;
 
-  $("where").textContent = S.isMain ? "Musik terdengar di perangkat ini." : S.online ? `Musik terdengar di perangkat ${S.mainName}. Kamu jadi remote.` : "Belum ada perangkat yang membunyikan musik.";
+  $("where").textContent = S.isMain ? "Musik terdengar di perangkat ini." + (/^[\d.]+$/.test(location.hostname) ? ` YouTube menolak sebagian lagu di alamat ini. Kalau ini komputer yang menjalankan aplikasinya, pakai http://localhost:${location.port}.` : "") : S.online ? `Musik terdengar di perangkat ${S.mainName}. Kamu jadi remote.` : "Belum ada perangkat yang membunyikan musik.";
   $("take").hidden = !S.canTake; $("release").hidden = !S.isMain;
   const showCover = !!c && !S.isMain;
   $("cover").hidden = !showCover;
