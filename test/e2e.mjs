@@ -1,0 +1,119 @@
+// Uji ujung ke ujung dengan YouTube tiruan: `npm test`
+import { spawn } from "node:child_process";
+import { createServer } from "node:http";
+import { mkdirSync, rmSync } from "node:fs";
+import { chromium } from "playwright";
+
+const SHOTS = new URL("./shots/", import.meta.url).pathname;
+mkdirSync(SHOTS, { recursive: true });
+const PORT = 8799, FAKE = 8798, BASE = `http://localhost:${PORT}`;
+const TITLES = { aaaaaaaaaa1: "Senja di Kota Tua", aaaaaaaaaa2: "Jalan Pulang (Official Music Video)", aaaaaaaaaa3: "Hujan Bulan Desember <b>Live</b>", aaaaaaaaaa4: "Rindu Setengah Mati" };
+const fake = createServer((q, r) => {
+  const v = decodeURIComponent(q.url).match(/watch\?v=([\w-]{11})/)?.[1];
+  if (v === "blocked0000") { r.writeHead(401); return r.end(); }
+  if (!TITLES[v]) { r.writeHead(404); return r.end(); }
+  r.end(JSON.stringify({ title: TITLES[v], author_name: "Kanal Contoh" }));
+}).listen(FAKE);
+const state = "/tmp/pb-state"; rmSync(state, { recursive: true, force: true });
+const dev = spawn("npx", ["wrangler", "dev", "--port", PORT, "--persist-to", state, "--var", `OEMBED_URL:http://localhost:${FAKE}/oembed`], { detached: true, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, WRANGLER_SEND_METRICS: "false", CI: "1" } });
+let log = ""; dev.stdout.on("data", (d) => log += d); dev.stderr.on("data", (d) => log += d);
+
+const YT = `window.YT={Player:class{constructor(id,o){this.o=o;this.s=-1;this.p=0;this.d=100;this.v=100;this.calls=[];window.fakePlayer=this;const f=document.createElement('iframe');f.id=id;document.getElementById(id).replaceWith(f);this.f=f;setInterval(()=>{if(this.s===1)this.p+=.1},100);setTimeout(()=>o.events.onReady({target:this}),20)}
+set(s){this.s=s;setTimeout(()=>this.o.events.onStateChange({data:s}),10)}
+loadVideoById(a){this.vid=a.videoId;this.p=a.startSeconds||0;this.set(1)}cueVideoById(a){this.vid=a.videoId;this.p=a.startSeconds||0;this.set(5)}
+playVideo(){this.set(1)}pauseVideo(){this.set(2)}seekTo(p){this.p=p}setVolume(v){this.v=v}getVolume(){return this.v}getPlayerState(){return this.s}getCurrentTime(){return this.p}getDuration(){return this.d}destroy(){this.s=-9;this.f.remove();window.fakePlayer=null}}};onYouTubeIframeAPIReady()`;
+
+let n = 0, bad = 0, browser;
+const until = async (label, fn) => {
+  n++;
+  for (let i = 0; i < 50; i++) { try { if (await fn()) return console.log("ok   " + label); } catch {} await new Promise((r) => setTimeout(r, 100)); }
+  bad++; console.log("GAGAL " + label);
+};
+const errors = [];
+async function person(name, path, opt = {}) {
+  const ctx = await browser.newContext(opt);
+  await ctx.route("https://www.youtube.com/iframe_api", (r) => r.fulfill({ contentType: "text/javascript", body: YT }));
+  await ctx.route("https://i.ytimg.com/**", (r) => r.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 9"><rect width="16" height="9" fill="#7a4a5c"/></svg>' }));
+  await ctx.route("https://fonts.g*/**", (r) => r.abort());
+  const p = await ctx.newPage();
+  p.on("pageerror", (e) => errors.push(`${name}: ${e}`));
+  await p.goto(BASE + path);
+  p.enter = async () => { await p.fill("#name", name); await p.click("#joinForm button"); await p.waitForSelector("#app:not([hidden])"); };
+  p.yt = (f) => p.evaluate(`(()=>{const y=window.fakePlayer;return y&&(${f})})()`);
+  p.add = async (l) => { await p.fill("#q", l); await p.click("#addBtn"); };
+  return p;
+}
+try {
+  for (let i = 0; i < 300; i++) { try { if ((await fetch(BASE + "/api/config")).ok) break; } catch {} await new Promise((r) => setTimeout(r, 200)); }
+  browser = await chromium.launch({ executablePath: process.env.CHROME || undefined });
+  const ani = await person("Ani", "/", { viewport: { width: 1280, height: 800 } });
+  await ani.screenshot({ path: SHOTS + "home.png" });
+  await ani.click("#create"); await ani.waitForURL(/\/r\//);
+  const path = new URL(ani.url()).pathname;
+  await ani.enter();
+  await until("pembuat ruang menjadi perangkat utama", async () => (await ani.textContent("#where")).includes("di perangkat ini"));
+  const budi = await person("Budi", path, { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }); await budi.enter();
+  await until("tamu menjadi remote", async () => (await budi.textContent("#where")).includes("Ani") && !(await budi.isVisible("#take")));
+
+  await budi.add("https://youtu.be/aaaaaaaaaa1?si=x");
+  await until("lagu dari tamu berbunyi di perangkat utama", () => ani.yt("y.vid==='aaaaaaaaaa1'&&y.s===1"));
+  await until("remote tidak memuat pemutar", async () => !(await budi.evaluate("!!window.YT")));
+  await ani.add("https://www.youtube.com/watch?v=aaaaaaaaaa2&list=RDxxxxxxxxxxx");
+  await until("kolom dikosongkan setelah menambah", async () => (await ani.inputValue("#q")) === "");
+  await budi.add("https://music.youtube.com/watch?v=aaaaaaaaaa3");
+  await until("antrean sama di semua perangkat", async () => (await ani.locator("#queue li").count()) === 3 && (await budi.locator("#queue li").count()) === 3);
+  await until("judul ditampilkan sebagai teks", async () => (await budi.locator("#queue b b").count()) === 0);
+  await budi.add("https://example.com/x");
+  await until("link lain ditolak", async () => (await budi.textContent("#addMsg")).includes("bukan link"));
+  await budi.add("https://youtu.be/blocked0000");
+  await until("video yang dilarang embed ditolak", async () => (await budi.textContent("#addMsg")).includes("tidak mengizinkan"));
+
+  await budi.click("#play"); await until("remote menjeda", () => ani.yt("y.s===2"));
+  await budi.click("#play"); await until("remote memutar lagi", () => ani.yt("y.s===1"));
+  await budi.evaluate("(()=>{const s=document.getElementById('volume');s.value=35;s.oninput()})()");
+  await until("remote mengatur volume", () => ani.yt("y.v===35"));
+  await until("durasi sampai ke remote", async () => (await budi.textContent("#dur")) === "1:40");
+  await budi.evaluate("(()=>{const s=document.getElementById('seek');s.value=60;s.oninput();s.onchange()})()");
+  await until("remote menggeser posisi", () => ani.yt("y.p>=59&&y.p<66"));
+  await ani.yt("y.p=20,1");
+  await until("posisi remote mengikuti perangkat utama", async () => { const v = +(await budi.inputValue("#seek")); return v >= 19 && v < 27; });
+  await ani.yt("y.set(2),1");
+  await until("jeda di video terlihat di remote", async () => (await budi.getAttribute("#play", "aria-label")) === "Putar");
+  await budi.click("#play"); await until("lanjut lagi", () => ani.yt("y.s===1"));
+  await ani.screenshot({ path: SHOTS + "utama.png" }); await budi.screenshot({ path: SHOTS + "remote.png", fullPage: true });
+
+  await ani.yt("y.set(0),1"); await until("lagu selesai, lanjut ke berikutnya", () => ani.yt("y.vid==='aaaaaaaaaa2'&&y.s===1"));
+  await ani.yt("y.o.events.onError({data:150}),1"); await until("video rusak dilewati", () => ani.yt("y.vid==='aaaaaaaaaa3'"));
+  await ani.yt("y.set(0),1"); await until("berhenti di akhir antrean", async () => (await budi.getAttribute("#play", "aria-label")) === "Putar");
+  await budi.add("https://youtube.com/shorts/aaaaaaaaaa4"); await until("lagu baru setelah antrean habis langsung diputar", () => ani.yt("y.vid==='aaaaaaaaaa4'&&y.s===1"));
+  await budi.locator("#queue .pick").first().click(); await until("pilih lagu dari antrean", () => ani.yt("y.vid==='aaaaaaaaaa1'"));
+  await budi.locator("#queue li").nth(3).locator(".icon").first().click(); await until("putar berikutnya", async () => (await ani.locator("#queue li").nth(1).textContent()).includes("Rindu"));
+  await ani.locator("#queue li").first().locator(".icon").click(); await until("hapus lagu yang aktif lanjut ke berikutnya", () => ani.yt("y.vid==='aaaaaaaaaa4'"));
+
+  await ani.reload();
+  await until("perangkat utama pergi: remote diberi tahu", async () => (await budi.textContent("#where")).includes("Belum ada") && (await budi.isVisible("#take")));
+  await ani.enter(); await until("perangkat utama kembali: musik lanjut", () => ani.yt("y.vid==='aaaaaaaaaa4'&&y.s===1"));
+  await ani.click("#release"); await until("suara dilepas", async () => (await budi.isVisible("#take")) && !(await ani.yt("true")));
+  await budi.click("#take"); await until("suara pindah ke perangkat lain", () => budi.yt("y.vid==='aaaaaaaaaa4'&&y.s===1"));
+  await until("pembuat ruang bisa mengambil kembali", async () => ani.isVisible("#take"));
+  await ani.click("#take"); await until("suara kembali ke pembuat ruang", async () => (await ani.yt("y.s===1")) && !(await budi.yt("true")));
+
+  // Tamu iseng langsung lewat WebSocket
+  const raw = new WebSocket(`ws://localhost:${PORT}/ws/${path.split("/")[2]}`); const got = [];
+  raw.onmessage = (e) => got.push(e.data); await new Promise((r) => raw.onopen = r);
+  raw.send(JSON.stringify({ t: "hello", id: "iseng", name: "Iseng" }));
+  const aniId = await ani.evaluate("localStorage.getItem('pb-id')");
+  await until("id rahasia tidak bocor", () => got.length > 1 && !got.join().includes(aniId));
+  raw.send(JSON.stringify({ t: "take" })); raw.send("bukan json"); raw.send(JSON.stringify({ t: "seek", pos: "x" }));
+  await until("tamu tidak bisa merebut suara", () => got.join().includes("masih terhubung"));
+  raw.close();
+  const w = await budi.evaluate("document.documentElement.scrollWidth"); await until("tidak melebar di ponsel", () => w <= 390);
+  await until("tanpa error JavaScript", () => !errors.length);
+} catch (e) { bad++; console.log("BERHENTI:", e.message); }
+finally {
+  if (errors.length) console.log(errors);
+  if (bad) console.log(log.slice(-2500));
+  await browser?.close(); fake.close(); try { process.kill(-dev.pid); } catch {}
+}
+console.log(`${n - bad}/${n} lolos`);
+process.exit(bad ? 1 : 0);

@@ -1,0 +1,298 @@
+import { DurableObject } from "cloudflare:workers";
+import { parseLink, lookupVideo, playlist } from "./youtube.js";
+
+const MAX_QUEUE = 300;
+const MAX_PEOPLE = 100;
+const IDLE_DAYS = 30;
+
+const clean = (s, n) => String(s ?? "").replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, n);
+const uid = () => crypto.randomUUID().slice(0, 8);
+
+const emptyState = () => ({
+  queue: [],        // { uid, videoId, title, channel, by }
+  current: null,    // uid lagu yang sedang aktif
+  playId: 0,        // naik setiap kali sebuah lagu (di)mulai dari awal
+  playing: false,
+  pos: 0,           // posisi (detik) pada waktu `at`
+  at: 0,
+  dur: 0,           // durasi lagu, dilaporkan perangkat utama
+  cue: 0,           // naik saat perangkat utama harus lompat ke `pos`
+  volume: 80,
+  repeat: false,
+  ended: false,     // antrean sudah habis diputar
+  frozen: false,    // seharusnya berputar, tetapi perangkat utama sedang tidak terhubung
+  main: null,       // id rahasia perangkat utama (sumber suara)
+  mainName: "",
+  owner: null,      // id rahasia pembuat ruang; selalu boleh mengambil kembali suara
+});
+
+export class Room extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    this.buckets = new WeakMap();
+    ctx.blockConcurrencyWhile(async () => {
+      this.s = { ...emptyState(), ...(await ctx.storage.get("state")) };
+    });
+  }
+
+  // ---------- koneksi ----------
+  async fetch() {
+    if (this.ctx.getWebSockets().length >= MAX_PEOPLE) return new Response("Ruang penuh", { status: 503 });
+    const [client, server] = Object.values(new WebSocketPair());
+    this.ctx.acceptWebSocket(server);
+    server.serializeAttachment({ id: null, name: "", main: false });
+    await this.ctx.storage.setAlarm(Date.now() + IDLE_DAYS * 864e5);
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  async alarm() {
+    if (this.people().length) return this.ctx.storage.setAlarm(Date.now() + IDLE_DAYS * 864e5);
+    await this.ctx.storage.deleteAll();
+    this.s = emptyState();
+  }
+
+  async webSocketClose(ws) { await this.left(ws); }
+  async webSocketError(ws) { await this.left(ws); }
+
+  async left(ws) {
+    const a = ws.deserializeAttachment();
+    if (a?.main) {
+      ws.serializeAttachment({ ...a, main: false });
+      if (this.s.playing) { this.setPlaying(false); this.s.frozen = true; }
+      await this.commit();
+    }
+    this.broadcast({ t: "people", people: this.roster(ws) }, ws);
+  }
+
+  people(except) {
+    return this.ctx.getWebSockets().filter((w) => w !== except && w.readyState === 1 && w.deserializeAttachment()?.id);
+  }
+  roster(except) {
+    const seen = new Map();
+    for (const w of this.people(except)) {
+      const a = w.deserializeAttachment();
+      seen.set(a.id, { name: a.name, main: a.main || !!seen.get(a.id)?.main });
+    }
+    return [...seen.values()];
+  }
+  online() { return this.people().some((w) => w.deserializeAttachment().main); }
+
+  /** Keadaan untuk satu koneksi. Id rahasia tidak pernah dikirim ke orang lain. */
+  view(ws, online = this.online()) {
+    const { main, owner, ...pub } = this.s;
+    const a = ws.deserializeAttachment();
+    return { ...pub, online, isMain: a.main, canTake: !a.main && (!online || a.id === owner) };
+  }
+  claim(ws) {
+    const me = ws.deserializeAttachment();
+    for (const w of this.people(ws)) {
+      const a = w.deserializeAttachment();
+      if (a.main) w.serializeAttachment({ ...a, main: false });
+    }
+    // Simpan posisi lagu supaya perangkat baru melanjutkan dari titik yang sama.
+    const resume = this.s.playing || this.s.frozen;
+    const pos = this.position();
+    ws.serializeAttachment({ ...me, main: true });
+    Object.assign(this.s, { main: me.id, mainName: me.name });
+    this.s.cue++;
+    this.setPlaying(resume, pos);
+  }
+
+  send(ws, msg) { try { ws.send(JSON.stringify(msg)); } catch {} }
+  broadcast(msg, except) {
+    const data = JSON.stringify(msg);
+    for (const w of this.people(except)) try { w.send(data); } catch {}
+  }
+
+  // ---------- keadaan pemutar ----------
+  position() { return this.s.playing ? this.s.pos + (Date.now() - this.s.at) / 1000 : this.s.pos; }
+  setPlaying(on, pos = this.position()) {
+    const online = this.online();
+    Object.assign(this.s, { pos: Math.max(0, pos), at: Date.now(), playing: on && online, frozen: on && !online });
+  }
+  index() { return this.s.queue.findIndex((x) => x.uid === this.s.current); }
+  start(item, playing = true) {
+    this.s.current = item ? item.uid : null;
+    this.s.playId++;
+    this.s.cue++;
+    this.s.dur = 0;
+    this.s.ended = false;
+    this.setPlaying(!!item && playing, 0);
+  }
+  /** Pindah lagu. Mengembalikan false bila sudah di ujung antrean. */
+  step(dir) {
+    const { queue, repeat } = this.s;
+    let i = this.index() + dir;
+    if (repeat && queue.length) i = (i + queue.length) % queue.length;
+    if (!queue[i]) return false;
+    this.start(queue[i]);
+    return true;
+  }
+  finish() { if (!this.step(1)) this.stop(); }
+  stop() { this.s.playId++; this.s.cue++; this.s.ended = true; this.setPlaying(false, 0); }
+
+  save() { return this.ctx.storage.put("state", this.s); }
+  async commit(note) {
+    await this.save();
+    const online = this.online();
+    for (const w of this.people()) this.send(w, { t: "state", state: this.view(w, online), now: Date.now(), note });
+  }
+
+  allow(ws) {
+    const now = Date.now();
+    const b = this.buckets.get(ws) || { n: 30, at: now };
+    b.n = Math.min(30, b.n + ((now - b.at) / 1000) * 5);
+    b.at = now;
+    this.buckets.set(ws, b);
+    if (b.n < 1) return false;
+    b.n--;
+    return true;
+  }
+
+  // ---------- perintah ----------
+  async webSocketMessage(ws, raw) {
+    if (typeof raw !== "string" || raw.length > 4000) return;
+    let m;
+    try { m = JSON.parse(raw); } catch { return; }
+    if (!m || typeof m !== "object") return;
+    if (!this.allow(ws)) return this.send(ws, { t: "error", text: "Terlalu cepat. Tunggu sebentar." });
+
+    const me = ws.deserializeAttachment();
+    if (m.t === "ping") return this.send(ws, { t: "pong", c: m.c, now: Date.now() });
+
+    if (m.t === "hello") {
+      const id = clean(m.id, 40);
+      if (!id) return;
+      ws.serializeAttachment({ id, name: clean(m.name, 24) || "Tamu", main: false });
+      // Orang pertama di ruang menjadi perangkat utama; ia tetap utama saat kembali.
+      if (!this.s.owner) this.s.owner = id;
+      if (!this.s.main || this.s.main === id) this.claim(ws);
+      await this.commit();
+      this.broadcast({ t: "people", people: this.roster() });
+      return;
+    }
+    if (!me?.id) return;
+
+    const s = this.s;
+    const item = m.uid ? s.queue.find((x) => x.uid === m.uid) : null;
+    const who = me.name;
+
+    switch (m.t) {
+      case "add": return this.add(ws, m, who);
+      case "play":
+        if (!s.queue.length || s.playing) return;
+        if (!this.online()) this.send(ws, { t: "error", text: "Perangkat utama belum terhubung. Musik lanjut begitu ia kembali." });
+        if (this.index() < 0) this.start(s.queue[0]); else this.setPlaying(true);
+        return this.commit(`${who} memutar musik`);
+      case "pause":
+        if (!s.playing && !s.frozen) return;
+        this.setPlaying(false);
+        return this.commit(`${who} menjeda musik`);
+      case "seek":
+        if (!s.current || !Number.isFinite(m.pos) || m.pos < 0 || m.pos > 86400) return;
+        s.cue++;
+        s.ended = false;
+        this.setPlaying(s.playing || s.frozen, m.pos);
+        return this.commit();
+      case "next":
+        if (!this.step(1)) return this.send(ws, { t: "error", text: "Ini lagu terakhir di antrean." });
+        return this.commit(`${who} melewati lagu`);
+      case "prev":
+        if (!s.current) return;
+        if (this.position() > 4 || !this.step(-1)) this.start(s.queue[this.index()], s.playing || s.frozen);
+        return this.commit();
+      case "jump":
+        if (!item) return;
+        this.start(item);
+        return this.commit(`${who} memutar ${item.title}`);
+      case "remove": {
+        if (!item) return;
+        const i = s.queue.indexOf(item);
+        const wasCurrent = item.uid === s.current;
+        s.queue.splice(i, 1);
+        if (wasCurrent) this.start(s.queue[i] || null, s.playing || s.frozen);
+        return this.commit(`${who} menghapus ${item.title}`);
+      }
+      case "soon": {
+        if (!item || item.uid === s.current) return;
+        s.queue.splice(s.queue.indexOf(item), 1);
+        s.queue.splice(this.index() + 1, 0, item);
+        return this.commit(`${item.title} diputar berikutnya`);
+      }
+      case "shuffle": {
+        const from = this.index() + 1;
+        const rest = s.queue.splice(from);
+        for (let i = rest.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [rest[i], rest[j]] = [rest[j], rest[i]];
+        }
+        s.queue.push(...rest);
+        return this.commit(`${who} mengacak antrean`);
+      }
+      case "repeat":
+        s.repeat = !!m.on;
+        return this.commit(s.repeat ? "Antrean diulang terus" : "Ulangi dimatikan");
+      case "volume":
+        if (!Number.isFinite(m.v)) return;
+        s.volume = Math.round(Math.min(100, Math.max(0, m.v)));
+        return this.commit();
+      case "take":
+        if (me.main) return;
+        if (this.online() && me.id !== s.owner) return this.send(ws, { t: "error", text: "Perangkat utama masih terhubung. Minta ia melepas suara dulu." });
+        this.claim(ws);
+        await this.commit(`Suara sekarang keluar dari perangkat ${who}`);
+        return this.broadcast({ t: "people", people: this.roster() });
+      case "release":
+        if (!me.main) return;
+        ws.serializeAttachment({ ...me, main: false });
+        s.main = "-"; // bukan null, supaya tidak otomatis berpindah ke orang berikutnya yang masuk
+        this.setPlaying(s.playing);
+        await this.commit(`${who} melepas suara. Siapa pun bisa mengambilnya.`);
+        return this.broadcast({ t: "people", people: this.roster() });
+
+      // ----- laporan dari perangkat utama -----
+      case "at": // posisi sebenarnya (iklan dan buffering membuatnya meleset)
+        if (!me.main || m.playId !== s.playId || m.cue !== s.cue || !Number.isFinite(m.pos)) return;
+        if (Number.isFinite(m.dur) && m.dur > 0) s.dur = m.dur;
+        this.setPlaying(s.playing, m.pos);
+        return this.commit();
+      case "ended":
+        if (!me.main || m.playId !== s.playId) return;
+        this.finish();
+        return this.commit();
+      case "broken": {
+        if (!me.main || m.playId !== s.playId || !s.current) return;
+        const title = s.queue[this.index()]?.title;
+        const next = s.queue[this.index() + 1];
+        if (next) this.start(next, s.playing); else this.stop();
+        return this.commit(`${title} tidak bisa diputar di sini, jadi dilewati`);
+      }
+    }
+  }
+
+  async add(ws, m, who) {
+    const s = this.s;
+    const reply = (text) => this.send(ws, { t: "added", ok: false, text });
+    const link = parseLink(m.link);
+    if (!link) return reply("Itu bukan link YouTube yang dikenali.");
+    let found;
+    if (link.playlistId) {
+      if (!this.env.YOUTUBE_API_KEY) return reply("Link playlist belum didukung. Tempel link videonya satu per satu.");
+      try { found = await playlist(this.env, link.playlistId); } catch (e) { return reply(e.message); }
+      if (!found.length) return reply("Playlist itu kosong atau privat.");
+    } else {
+      const v = await lookupVideo(this.env, link.videoId);
+      if (v.error) return reply(v.error);
+      found = [v];
+    }
+    const room = MAX_QUEUE - s.queue.length;
+    if (room <= 0) return reply(`Antrean penuh (maksimal ${MAX_QUEUE} lagu).`);
+    const items = found.slice(0, room).map((v) => ({ uid: uid(), ...v, by: who }));
+    // Antrean yang sudah habis (berhenti di lagu terakhir) langsung lanjut ke lagu baru.
+    const idle = !s.current || s.ended;
+    s.queue.push(...items);
+    if (idle) this.start(items[0]);
+    this.send(ws, { t: "added", ok: true });
+    return this.commit(items.length > 1 ? `${who} menambahkan ${items.length} lagu` : `${who} menambahkan ${items[0].title}`);
+  }
+}

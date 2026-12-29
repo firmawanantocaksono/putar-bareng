@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Putar Bareng</title>
+<meta name="description" content="Antrean musik YouTube yang bisa diisi dan dikendalikan bersama lewat satu link.">
+<meta name="theme-color" content="#22101b">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;700;800&display=swap">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main id="home" hidden>
+  <div class="gate">
+    <img src="/icon.svg" alt="" width="72" height="72">
+    <h1>Satu speaker, semua orang jadi DJ</h1>
+    <p>Buat ruang, bagikan link-nya, lalu semua orang bisa menambah lagu dari YouTube, memutar, dan menjeda.</p>
+    <button class="primary" id="create">Buat ruang musik</button>
+    <a id="last" hidden></a>
+  </div>
+</main>
+
+<main id="join" hidden>
+  <form class="gate" id="joinForm">
+    <img src="/icon.svg" alt="" width="72" height="72">
+    <h1>Masuk ke ruang musik</h1>
+    <label for="name">Nama kamu</label>
+    <input id="name" maxlength="24" autocomplete="nickname" placeholder="Misalnya Budi" required>
+    <button class="primary">Masuk</button>
+    <p>Orang pertama yang masuk menjadi perangkat utama, tempat musiknya terdengar.</p>
+  </form>
+</main>
+
+<div id="app" hidden>
+  <header>
+    <a class="brand" href="/"><img src="/icon.svg" alt="" width="32" height="32"> Putar Bareng</a>
+    <span id="people"></span>
+    <button id="share" class="primary">Bagikan link</button>
+  </header>
+  <p id="offline" role="status" hidden>Koneksi terputus. Menyambung lagi…</p>
+
+  <div class="cols">
+    <section id="stage" aria-label="Sedang diputar">
+      <div id="screen"><div id="player"></div><img id="cover" alt="" hidden><div id="blank">Belum ada lagu</div></div>
+      <p id="hint" role="status" hidden></p>
+      <h2 id="title"></h2>
+      <p id="by"></p>
+      <div id="output">
+        <span id="where"></span>
+        <button id="take" hidden>Bunyikan di perangkat ini</button>
+        <button id="release" hidden>Lepas suara</button>
+      </div>
+    </section>
+
+    <section id="list" aria-label="Antrean">
+      <form id="addForm">
+        <label for="q" id="qLabel">Tempel link YouTube</label>
+        <div class="row"><input id="q" autocomplete="off" enterkeyhint="go" placeholder="https://youtu.be/…"><button class="primary" id="addBtn">Tambah</button></div>
+        <p id="addMsg" role="status"></p>
+        <a id="ytlink" href="https://www.youtube.com" target="_blank" rel="noopener">Cari lagunya di YouTube, lalu salin link-nya</a>
+      </form>
+      <div id="results" hidden></div>
+      <div class="qhead"><h2>Antrean</h2><span id="count"></span><button id="shuffle">Acak</button><button id="repeat" aria-pressed="false">Ulangi</button></div>
+      <ol id="queue"></ol>
+      <p id="empty">Antrean masih kosong. Tambahkan lagu pertama di atas.</p>
+    </section>
+  </div>
+
+  <footer>
+    <div class="buttons">
+      <button id="prev" aria-label="Lagu sebelumnya"><svg viewBox="0 0 24 24"><path d="M6 5h2.5v14H6zM19 5v14L9.5 12z"/></svg></button>
+      <button id="play" aria-label="Putar"><svg viewBox="0 0 24 24"><path id="playIcon" d="M8 5v14l11-7z"/></svg></button>
+      <button id="next" aria-label="Lagu berikutnya"><svg viewBox="0 0 24 24"><path d="M15.5 5H18v14h-2.5zM5 5v14l9.500-7z"/></svg></button>
+    </div>
+    <div class="time"><span id="now">0:00</span><input id="seek" type="range" min="0" max="1" step="1" value="0" aria-label="Posisi lagu"><span id="dur">0:00</span></div>
+    <label class="vol"><span>Volume</span><input id="volume" type="range" min="0" max="100" value="80" aria-label="Volume perangkat utama"></label>
+  </footer>
+</div>
+<div id="toast" role="status" hidden></div>
+<script type="module" src="/app.js"></script>
+</body>
+</html>
