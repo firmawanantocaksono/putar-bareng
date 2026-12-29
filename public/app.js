@@ -44,7 +44,7 @@ if (mini) {
   };
   fetch("/api/config").then((r) => r.json()).then((c) => {
     canSearch = c.search; publicUrl = c.publicUrl || publicUrl;
-    if (canSearch) { $("src").prepend(el("option", { value: "yt", textContent: "YouTube" })); $("src").value = "yt"; $("ytlink").hidden = true; }
+    $("ytlink").hidden = canSearch;
   }).catch(() => {});
 }
 
@@ -297,25 +297,35 @@ $("share").onclick = async () => {
   try { await navigator.clipboard.writeText(url); toast("Link sudah disalin. Kirim ke teman-temanmu."); } catch { toast(url); }
 };
 
+let searches = 0;
 const isLink = (t) => /^(https?:\/\/)?([\w-]+\.)*(youtube\.com|youtu\.be|youtube-nocookie\.com|soundcloud\.com|audius\.co|spotify\.com|spotify\.link)\//i.test(t) || /^https?:\/\//i.test(t);
 function add(link) { $("addBtn").disabled = true; $("addMsg").textContent = ""; send({ t: "add", link }); setTimeout(() => { $("addBtn").disabled = false; }, 8000); }
-$("q").oninput = () => { $("addBtn").textContent = isLink($("q").value.trim()) ? "Tambah" : "Cari"; };
+// Bila pencarian YouTube di sini tidak bisa dipakai, link ini membuka hasil untuk judul yang sama di YouTube.
+const ytLink = () => { const q = $("q").value.trim(); $("ytlink").href = "https://www.youtube.com" + (q && !isLink(q) ? "/results?search_query=" + encodeURIComponent(q) : ""); };
+$("src").onchange = () => { const q = $("q").value.trim(); if (q && !isLink(q)) $("addForm").requestSubmit(); };
+$("q").oninput = () => { ytLink(); $("addBtn").textContent = isLink($("q").value.trim()) ? "Tambah" : "Cari"; };
 $("addForm").onsubmit = async (e) => {
   e.preventDefault();
   const q = $("q").value.trim();
   if (!q) return;
   if (isLink(q)) return add(q);
-  $("addBtn").disabled = true; $("addMsg").textContent = "Mencari…";
+  const src = $("src").value, nth = ++searches;
+  $("addBtn").disabled = true; $("addMsg").textContent = "Mencari…"; $("results").hidden = true; ytLink();
   try {
-    const d = await (await fetch(`/api/search?src=${$("src").value}&q=` + encodeURIComponent(q))).json();
+    const d = await (await fetch(`/api/search?src=${src}&q=` + encodeURIComponent(q))).json();
+    if (nth !== searches) return; // sudah ada pencarian yang lebih baru
     if (d.error) throw new Error(d.error);
     $("addMsg").textContent = d.items.length ? "" : "Tidak ada hasil. Coba kata lain.";
-    $("results").replaceChildren(el("p", { className: "small", textContent: `Hasil dari ${SOURCE_NAMES[$("src").value]}` }), ...d.items.map((x) => {
+    $("results").replaceChildren(el("p", { className: "small", textContent: `Hasil dari ${SOURCE_NAMES[src]}` }), ...d.items.map((x) => {
       const go = (ev) => { add(sourceOf(x.videoId) === "yt" ? "https://youtu.be/" + x.videoId : x.videoId); ev.currentTarget.closest(".song").remove(); };
       return el("div", { className: "song" }, el("button", { type: "button", className: "pick", title: "Tambah ke antrean", onclick: go },
         el("img", { src: thumb(x), alt: "", loading: "lazy" }), el("span", {}, el("b", { textContent: x.title }), el("small", { textContent: x.channel }))), iconBtn(PLUS, `Tambah: ${x.title}`, go));
     }), el("button", { type: "button", textContent: "Tutup hasil", onclick: () => { $("results").hidden = true; } }));
     $("results").hidden = !d.items.length;
-  } catch (err) { $("addMsg").textContent = err.message || "Pencarian gagal."; }
+  } catch (err) {
+    if (nth !== searches) return;
+    $("addMsg").textContent = /fetch|json|network/i.test(err.message) ? "Pencarian gagal. Periksa internet, lalu coba lagi." : err.message;
+    if (src === "yt") $("ytlink").hidden = false;
+  }
   $("addBtn").disabled = false;
 };

@@ -7,7 +7,7 @@ import { chromium } from "playwright";
 const SHOTS = new URL("./shots/", import.meta.url).pathname;
 mkdirSync(SHOTS, { recursive: true });
 const PORT = 8799, FAKE = 8798, BASE = `http://localhost:${PORT}`;
-const TITLES = { aaaaaaaaaa1: "Senja di Kota Tua", aaaaaaaaaa2: "Jalan Pulang (Official Music Video)", aaaaaaaaaa3: "Hujan Bulan Desember <b>Live</b>", aaaaaaaaaa4: "Rindu Setengah Mati" };
+const TITLES = { aaaaaaaaaa9: "Judul Baru", aaaaaaaaaa1: "Senja di Kota Tua", aaaaaaaaaa2: "Jalan Pulang (Official Music Video)", aaaaaaaaaa3: "Hujan Bulan Desember <b>Live</b>", aaaaaaaaaa4: "Rindu Setengah Mati" };
 const LRC = Array.from({ length: 20 }, (_, i) => `[00:${String(i * 5).padStart(2, "0")}.00]baris uji ${i}`).join("\n");
 const REC = { id: 7, trackName: "Senja di Kota Tua", artistName: "Kanal Contoh", duration: 100, syncedLyrics: LRC, plainLyrics: "x" };
 let lrcHits = 0, trHits = 0;
@@ -17,6 +17,7 @@ const fake = createServer((q, r) => {
   if (u.pathname === "/au/tracks/search") return out({ data: [AU, { ...AU, id: "Kunci1", title: "Terkunci", is_stream_gated: true, access: { stream: false } }] });
   if (u.pathname === "/au/tracks/AbC12" || u.pathname === "/au/resolve") return out({ data: AU });
   if (u.pathname === "/sc") return /sets/.test(u.searchParams.get("url")) ? out({ html: "url=https%3A%2F%2Fapi.soundcloud.com%2Fplaylists%2F5" }) : out({ title: "Sore by Band SC", author_name: "Band SC", thumbnail_url: "https://i.ytimg.com/b.jpg", html: '<iframe width="100%" src="https://w.soundcloud.com/player/?url=https%3A%2F%2Fapi.soundcloud.com%2Ftracks%2F777&show_artwork=true">' });
+  if (u.pathname === "/yt/search") return out({ items: [{ id: { videoId: "aaaaaaaaaa4" }, snippet: { title: "Rindu &amp; Setengah Mati", channelTitle: "Kanal YT" } }, { id: { videoId: "aaaaaaaaaa9" }, snippet: { title: "Judul Baru", channelTitle: "Kanal YT" } }] });
   if (u.pathname === "/lrc/search") { lrcHits++; const s = [...u.searchParams.values()].join(" "); return out(/lain/.test(s) ? [{ ...REC, id: 8, trackName: "Versi Lain" }] : /Senja/.test(s) ? [{ ...REC, id: 9, duration: 180 }, REC] : []); }
   if (u.pathname === "/lrc/get/8") return out({ ...REC, id: 8, trackName: "Versi Lain", syncedLyrics: "[00:00.00]versi lain" });
   if (u.pathname === "/mm") { trHits++; return out({ responseStatus: 200, responseData: { translatedText: u.searchParams.get("q").replace(/baris uji/g, "test line") } }); }
@@ -27,7 +28,7 @@ const fake = createServer((q, r) => {
   r.end(JSON.stringify({ title: TITLES[v], author_name: "Kanal Contoh" }));
 }).listen(FAKE);
 const state = "/tmp/pb-state"; rmSync(state, { recursive: true, force: true });
-const dev = spawn("npx", ["wrangler", "dev", "--local", "--port", PORT, "--persist-to", state, "--var", `OEMBED_URL:http://localhost:${FAKE}/oembed`, "--var", `AUDIUS_URL:http://localhost:${FAKE}/au`, "--var", `SOUNDCLOUD_URL:http://localhost:${FAKE}/sc`, "--var", `LRCLIB_URL:http://localhost:${FAKE}/lrc`, "--var", `MYMEMORY_URL:http://localhost:${FAKE}/mm`], { detached: true, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, WRANGLER_SEND_METRICS: "false", CI: "1" } });
+const dev = spawn("npx", ["wrangler", "dev", "--local", "--port", PORT, "--persist-to", state, "--var", `OEMBED_URL:http://localhost:${FAKE}/oembed`, "--var", "YOUTUBE_API_KEY:uji", "--var", `YT_API_URL:http://localhost:${FAKE}/yt`, "--var", `AUDIUS_URL:http://localhost:${FAKE}/au`, "--var", `SOUNDCLOUD_URL:http://localhost:${FAKE}/sc`, "--var", `LRCLIB_URL:http://localhost:${FAKE}/lrc`, "--var", `MYMEMORY_URL:http://localhost:${FAKE}/mm`], { detached: true, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, WRANGLER_SEND_METRICS: "false", CI: "1" } });
 let log = ""; dev.stdout.on("data", (d) => log += d); dev.stderr.on("data", (d) => log += d);
 
 const YT = `window.YT={Player:class{constructor(id,o){this.o=o;this.m=!!o.playerVars.mute;this.s=-1;this.p=0;this.d=100;this.v=100;this.calls=[];window.fakePlayer=this;const f=document.createElement('iframe');id.replaceWith(f);this.f=f;setInterval(()=>{if(this.s===1)this.p+=.1},100);setTimeout(()=>o.events.onReady({target:this}),20)}
@@ -161,7 +162,10 @@ try {
   await until("lirik pilihan berlaku untuk semua", async () => (await ani.textContent("#lines")).includes("versi lain"));
 
   // Sumber lain
-  await budi.fill("#q", "kopi"); await budi.click("#addBtn"); await until("pencarian Audius tanpa lagu terkunci", async () => (await budi.locator("#results .song").count()) === 1);
+  await budi.fill("#q", "judul baru"); await until("YouTube menjadi pilihan utama", async () => (await budi.inputValue("#src")) === "yt"); await budi.press("#q", "Enter");
+  await until("cari judul di YouTube", async () => (await budi.locator("#results .song").count()) === 2 && (await budi.textContent("#results")).includes("Hasil dari YouTube"));
+  await budi.locator("#results .pick", { hasText: "Judul Baru" }).click(); await until("hasil YouTube masuk antrean", async () => (await ani.textContent("#queue")).includes("Judul Baru"));
+  await budi.fill("#q", "kopi"); await budi.selectOption("#src", "au"); await until("pencarian Audius tanpa lagu terkunci", async () => (await budi.locator("#results .song").count()) === 1);
   await budi.click("#results .pick"); await budi.click("#results > button"); await until("lagu Audius masuk antrean", async () => (await ani.textContent("#queue")).includes("Kopi Pagi"));
   await ani.locator("#queue .pick", { hasText: "Kopi Pagi" }).click();
   const au = (f) => ani.evaluate(`(()=>{const a=document.querySelector("#screen audio");return a&&(${f})})()`);

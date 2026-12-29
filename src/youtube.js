@@ -45,7 +45,7 @@ async function api(env, path, params) {
   const res = await fetch(`${base}/${path}?${new URLSearchParams({ ...params, key: env.YOUTUBE_API_KEY })}`, { signal: AbortSignal.timeout(8000) });
   if (!res.ok) {
     const quota = res.status === 403 || res.status === 429;
-    throw new Error(quota ? "Jatah pencarian hari ini habis. Tempel link YouTube saja dulu." : "Pencarian YouTube sedang bermasalah. Coba lagi nanti.");
+    throw new Error(quota ? "Pencarian YouTube ditolak, biasanya karena jatah hari ini habis. Pilih Audius, atau tempel link YouTube." : "Pencarian YouTube sedang bermasalah. Coba lagi nanti.");
   }
   return res.json();
 }

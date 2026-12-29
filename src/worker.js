@@ -20,7 +20,7 @@ export default {
 
     if (url.pathname === "/api/search") {
       const audius = url.searchParams.get("src") === "au";
-      if (!audius && !env.YOUTUBE_API_KEY) return json({ error: "Pencarian belum diaktifkan." }, 503);
+      if (!audius && !env.YOUTUBE_API_KEY) return json({ error: "Pencarian YouTube belum diaktifkan di situs ini. Pilih Audius, atau tempel link YouTube." }, 503);
       const site = req.headers.get("Sec-Fetch-Site");
       if (site && site !== "same-origin") return json({ error: "Asal tidak dikenal" }, 403);
       const q = (url.searchParams.get("q") || "").trim().toLowerCase().replace(/\s+/g, " ").slice(0, 100);
