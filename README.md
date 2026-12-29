@@ -2,6 +2,17 @@
 
 Pemutar musik YouTube bersama. Satu perangkat utama membunyikan musik, semua orang yang membuka link menjadi remote.
 
+## Mencoba di komputer sendiri
+
+Butuh Node.js 22.19 atau lebih baru (https://nodejs.org). Buka terminal di folder ini:
+
+    npm install
+    npm run dev
+
+Buka `http://localhost:8787` di komputer itu. Untuk mencoba remote dari HP di Wi-Fi yang sama, ganti `localhost`
+di alamat ruang dengan alamat IP komputer, misalnya `http://192.168.1.10:8787/r/koderuang`.
+Izinkan Node.js bila firewall bertanya. Tekan Ctrl+C untuk berhenti.
+
 ## Memasang (gratis, di Cloudflare)
 
 Butuh akun Cloudflare gratis dan Node.js 22.19 atau lebih baru.

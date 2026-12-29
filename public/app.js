@@ -5,7 +5,7 @@ const NEXT = "M4 6h10v2H4zM4 11h10v2H4zM4 16h6v2H4zM16 12v8l6-4z", BIN = "M6.400
 const room = location.pathname.match(/^\/r\/([a-z0-9]{6,24})\/?$/)?.[1];
 
 let id = store.get("pb-id");
-if (!id) { id = crypto.randomUUID(); store.set("pb-id", id); }
+if (!id) { id = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join(""); store.set("pb-id", id); }
 
 let S = null, ws = null, offset = 0, name = "", retry = 0, canSearch = false, lastPeople = [];
 let player = null, ready = false, loadedPlay = null, seenCue = null, seeking = false, volTouched = 0, waiting = 0, wake = null;
