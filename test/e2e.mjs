@@ -211,6 +211,7 @@ try {
   await budi.screenshot({ path: SHOTS + "urutan-tombol.png" });
   await budi.locator("#queue .up").tap(); list = shifted(list, 2, 1); await until("tombol naik memindahkan satu langkah", () => same(list));
   await grips(budi).nth(1).tap(); await until("tombol naik/turun bisa ditutup", async () => (await budi.locator("#queue .up").count()) === 0);
+  await until("pesan singkat tidak menghalangi lagu di bawahnya", () => budi.evaluate("(()=>{const t=document.getElementById('toast'),r=t.getBoundingClientRect();return r.width>0&&!t.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))})()"));
   await grips(ani).nth(total - 2).focus(); await ani.keyboard.press("ArrowDown"); list = shifted(list, total - 2, total - 1);
   await until("panah keyboard memindahkan ke paling akhir", () => same(list));
   await ani.keyboard.press("ArrowUp"); list = shifted(list, total - 1, total - 2); await until("fokus keyboard tetap di lagu yang dipindah", () => same(list));
