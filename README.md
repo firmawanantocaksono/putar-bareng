@@ -28,7 +28,8 @@ Perintah terakhir menampilkan alamat situsnya, misalnya `https://putar-bareng.<a
 Tanpa ini, lagu ditambahkan dengan menempel link YouTube. Untuk mencari dari dalam aplikasi dan menambah playlist:
 
 1. Di Google Cloud Console, aktifkan **YouTube Data API v3** dan buat API key.
-2. Jalankan `npx wrangler secret put YOUTUBE_API_KEY`, lalu tempel key-nya.
+2. Di Cloudflare, buka Workers & Pages, pilih Worker-nya, lalu Settings > Variables and Secrets > Add. Pilih tipe Secret, isi
+   nama `YOUTUBE_API_KEY` dan nilainya, lalu Deploy. Di komputer sendiri, salin `.env.example` menjadi `.env` dan isi key-nya.
 
 Kuota bawaan Google adalah 100 pencarian per hari. Pencarian yang sama disimpan sehari.
 
