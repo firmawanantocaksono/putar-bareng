@@ -32,6 +32,17 @@ Tanpa ini, lagu ditambahkan dengan menempel link YouTube. Untuk mencari dari dal
 
 Kuota bawaan Google adalah 100 pencarian per hari. Pencarian yang sama disimpan sehari.
 
+## Sumber musik
+
+- **YouTube:** tempel link, atau cari langsung bila API key terpasang. Videonya tampil di semua layar tanpa suara, kecuali di
+  perangkat utama yang membunyikan musik.
+- **Audius:** bisa dicari langsung tanpa API key, atau tempel link.
+- **SoundCloud:** tempel link satu lagu.
+- **Spotify** tidak didukung: pemutaran penuh butuh Premium, dan kebijakannya melarang pemutaran bersama serta penggabungan
+  dengan layanan lain.
+
+Satu lagu hanya bisa ada sekali di antrean.
+
 ## Lirik dan terjemahan
 
 Lirik diambil dari [LRCLIB](https://lrclib.net) tanpa API key. Terjemahan memakai Workers AI, yang ikut aktif saat

@@ -81,3 +81,5 @@ body.pip{display:flex;flex-direction:column;height:100vh;overflow:hidden;padding
 .pip .area{flex:1;min-height:0;display:flex}.pip iframe{flex:1;width:100%;border:0;border-radius:8px;background:#120710}.pip .lines{flex:1;height:auto!important;margin:0;scrollbar-width:none}.pip .buttons{justify-content:center;gap:6px;flex:none}
 .pip .buttons button{width:auto;height:44px;border-radius:22px;padding:0 11px;font-size:14px;background:var(--line)}.pip #pp{background:var(--hot);color:var(--on)}
 .mini{height:100vh;overflow:hidden;background:#120710}.mini iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+.slot{position:absolute;inset:0}.slot .art{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}.slot iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+#srcRow{display:flex!important;align-items:center;gap:8px;font-size:14px;font-weight:400!important;color:var(--soft);margin:8px 0 0!important}

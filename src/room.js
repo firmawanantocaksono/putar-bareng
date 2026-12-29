@@ -1,5 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
-import { NO_TITLE, parseLink, lookupVideo, playlist } from "./youtube.js";
+import { NO_TITLE } from "./youtube.js";
+import { resolve } from "./sources.js";
 import { LANGS, findLyrics, searchLyrics, getLyrics, translate } from "./lyrics.js";
 
 const MAX_QUEUE = 300;
@@ -35,6 +36,9 @@ export class Room extends DurableObject {
     this.translations = [];     // waktu terjemahan terakhir, untuk membatasi jatah
     ctx.blockConcurrencyWhile(async () => {
       this.s = { ...emptyState(), ...(await ctx.storage.get("state")) };
+      // Ruang lama mungkin masih berisi lagu ganda.
+      const active = this.s.queue.find((x) => x.uid === this.s.current)?.videoId, seen = new Set();
+      this.s.queue = this.s.queue.filter((x) => (x.videoId === active ? x.uid === this.s.current : !seen.has(x.videoId) && seen.add(x.videoId)));
     });
   }
 
@@ -346,18 +350,13 @@ export class Room extends DurableObject {
   async add(ws, m, who) {
     const s = this.s;
     const reply = (text) => this.send(ws, { t: "added", ok: false, text });
-    const link = parseLink(m.link);
-    if (!link) return reply("Itu bukan link YouTube yang dikenali.");
-    let found;
-    if (link.playlistId) {
-      if (!this.env.YOUTUBE_API_KEY) return reply("Link playlist belum didukung. Tempel link videonya satu per satu.");
-      try { found = await playlist(this.env, link.playlistId); } catch (e) { return reply(e.message); }
-      if (!found.length) return reply("Playlist itu kosong atau privat.");
-    } else {
-      const v = await lookupVideo(this.env, link.videoId);
-      if (v.error) return reply(v.error);
-      found = [v];
-    }
+    let got;
+    try { got = await resolve(this.env, m.link); } catch (e) { return reply(/^(Audius|SoundCloud|Jatah|Pencarian)/.test(e.message) ? e.message : "Sumber musiknya tidak bisa dihubungi. Coba lagi nanti."); }
+    if (got.error) return reply(got.error);
+    // Satu lagu hanya boleh ada sekali di antrean.
+    const have = new Set(s.queue.map((x) => x.videoId));
+    const found = got.items.filter((v) => !have.has(v.videoId) && have.add(v.videoId));
+    if (!found.length) return reply(got.items.length > 1 ? "Semua lagu di playlist itu sudah ada di antrean." : `"${got.items[0].title}" sudah ada di antrean.`);
     const room = MAX_QUEUE - s.queue.length;
     if (room <= 0) return reply(`Antrean penuh (maksimal ${MAX_QUEUE} lagu).`);
     const items = found.slice(0, room).map((v) => ({ uid: uid(), ...v, by: who }));

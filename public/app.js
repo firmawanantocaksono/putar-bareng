@@ -1,4 +1,5 @@
 import { initLyrics } from "/lyrics.js";
+import { SOURCE_NAMES, sourceOf, loadSource, createPlayer } from "/players.js";
 
 const $ = (id) => document.getElementById(id);
 const store = { get: (k) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
@@ -13,7 +14,8 @@ const room = location.pathname.match(/^\/r\/([a-z0-9]{6,24})\/?$/)?.[1];
 let id = store.get("pb-id");
 if (!id) { id = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join(""); store.set("pb-id", id); }
 
-let publicUrl = location.origin, host = { win: window, box: $("screen") }, slot = null;
+let publicUrl = location.origin, host = { win: window, box: $("screen") }, slot = null, kind = "", failed = null, lead = 0, sought = 0;
+let showVideo = store.get("pb-video") !== "off";
 let S = null, ws = null, offset = 0, name = "", retry = 0, canSearch = false, lastPeople = [];
 let player = null, ready = false, loadedPlay = null, seenCue = null, seeking = false, volTouched = 0, waiting = 0, wake = null;
 
@@ -42,7 +44,7 @@ if (mini) {
   };
   fetch("/api/config").then((r) => r.json()).then((c) => {
     canSearch = c.search; publicUrl = c.publicUrl || publicUrl;
-    if (canSearch) { $("qLabel").textContent = "Cari lagu atau tempel link YouTube"; $("q").placeholder = "Judul, penyanyi, atau link"; $("addBtn").textContent = "Cari"; $("ytlink").hidden = true; }
+    if (canSearch) { $("src").prepend(el("option", { value: "yt", textContent: "YouTube" })); $("src").value = "yt"; $("ytlink").hidden = true; }
   }).catch(() => {});
 }
 
@@ -80,7 +82,7 @@ function receive(m) {
   if (m.t === "added") {
     $("addBtn").disabled = false;
     $("addMsg").textContent = m.ok ? "" : m.text;
-    if (m.ok && !canSearch) $("q").value = "";
+    if (m.ok && isLink($("q").value.trim())) { $("q").value = ""; $("q").oninput(); }
   }
 }
 
@@ -88,7 +90,10 @@ function receive(m) {
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
 const svg = (d) => { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"); s.setAttribute("viewBox", "0 0 24 24"); const p = document.createElementNS(s.namespaceURI, "path"); p.setAttribute("d", d); s.append(p); return s; };
 const iconBtn = (d, label, onclick) => { const b = el("button", { type: "button", className: "icon", title: label, onclick }, svg(d)); b.setAttribute("aria-label", label); return b; };
-const thumb = (v, size = "mqdefault") => `https://i.ytimg.com/vi/${v}/${size}.jpg`;
+const thumb = (x, size = "mqdefault") => (sourceOf(x.videoId) === "yt" ? `https://i.ytimg.com/vi/${x.videoId}/${size}.jpg` : x.art || "/icon.svg");
+/** Layar ini menampilkan video tanpa suara, mengikuti perangkat utama. */
+const follows = () => { const c = current(); return !!c && !S.isMain && showVideo && sourceOf(c.videoId) === "yt" && failed !== S.playId; };
+const hasPlayer = () => !!current() && (S.isMain || follows());
 const mmss = (s) => { s = Math.max(0, Math.floor(s || 0)); const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = String(s % 60).padStart(2, "0"); return h ? `${h}:${String(m).padStart(2, "0")}:${x}` : `${m}:${x}`; };
 const current = () => S?.queue.find((x) => x.uid === S.current);
 const position = () => { const p = S.playing ? S.pos + (Date.now() + offset - S.at) / 1000 : S.pos; return S.dur ? Math.min(p, S.dur) : p; };
@@ -102,11 +107,11 @@ let queueKey = "";
 function render() {
   const c = current(), on = S.playing || S.frozen;
   $("title").textContent = c ? c.title : "";
-  $("by").textContent = c ? [c.channel, `ditambahkan ${c.by}`].filter(Boolean).join(", ") : "";
+  $("by").textContent = c ? [c.channel, SOURCE_NAMES[sourceOf(c.videoId)], `ditambahkan ${c.by}`].filter(Boolean).join(", ") : "";
   document.title = c && S.playing ? `${c.title} | Putar Bareng` : "Putar Bareng";
-  const away = host.win !== window && S.isMain;
+  const away = host.win !== window && hasPlayer();
   $("blank").hidden = !!c && !away;
-  $("blank").textContent = c ? "Video tampil di jendela kecil" : "Belum ada lagu";
+  $("blank").textContent = c ? "Tampil di jendela kecil" : "Belum ada lagu";
   $("playIcon").setAttribute("d", on ? PAUSE : PLAY);
   $("play").setAttribute("aria-label", on ? "Jeda" : "Putar");
   for (const b of ["play", "next", "prev", "seek"]) $(b).disabled = !S.queue.length;
@@ -115,9 +120,11 @@ function render() {
 
   $("where").textContent = S.isMain ? "Musik terdengar di perangkat ini." + (/^[\d.]+$/.test(location.hostname) ? ` YouTube menolak sebagian lagu di alamat ini. Kalau ini komputer yang menjalankan aplikasinya, pakai http://localhost:${location.port}.` : "") : S.online ? `Musik terdengar di perangkat ${S.mainName}. Kamu jadi remote.` : "Belum ada perangkat yang membunyikan musik.";
   $("take").hidden = !S.canTake; $("release").hidden = !S.isMain;
-  const showCover = !!c && !S.isMain;
+  $("video").hidden = S.isMain || !c || sourceOf(c.videoId) !== "yt";
+  $("video").textContent = showVideo ? "Matikan video" : "Tampilkan video";
+  const showCover = !!c && !hasPlayer();
   $("cover").hidden = !showCover;
-  if (showCover && $("cover").dataset.v !== c.videoId) { $("cover").dataset.v = c.videoId; $("cover").src = thumb(c.videoId, "hqdefault"); }
+  if (showCover && $("cover").dataset.v !== c.videoId) { $("cover").dataset.v = c.videoId; $("cover").src = thumb(c, "hqdefault"); }
 
   const key = S.current + "|" + S.queue.map((x) => x.uid + x.title).join();
   if (key !== queueKey) {
@@ -126,7 +133,7 @@ function render() {
       const now = x.uid === S.current;
       const li = el("li", { className: now ? "song now" : "song" },
         el("button", { type: "button", className: "pick", title: "Putar lagu ini", onclick: () => send({ t: "jump", uid: x.uid }) },
-          el("img", { src: thumb(x.videoId), alt: "", loading: "lazy" }), el("span", {}, el("b", { textContent: x.title }), el("small", { textContent: [x.channel, x.by].filter(Boolean).join(", dari ") }))));
+          el("img", { src: thumb(x), alt: "", loading: "lazy" }), el("span", {}, el("b", { textContent: x.title }), el("small", { textContent: [x.channel, x.by].filter(Boolean).join(", dari ") }))));
       if (now) li.setAttribute("aria-current", "true");
       else li.append(iconBtn(NEXT, `Putar berikutnya: ${x.title}`, () => send({ t: "soon", uid: x.uid })));
       li.append(iconBtn(BIN, `Hapus: ${x.title}`, () => send({ t: "remove", uid: x.uid })));
@@ -146,13 +153,8 @@ function tick() {
 }
 setInterval(tick, 500);
 
-// ---------- pemutar YouTube (hanya di perangkat utama) ----------
-function loadApi(w) {
-  return w.ytLoading ||= new Promise((ok, fail) => {
-    w.onYouTubeIframeAPIReady = ok;
-    w.document.head.append(Object.assign(w.document.createElement("script"), { src: "https://www.youtube.com/iframe_api", onerror: () => { w.ytLoading = null; fail(); } }));
-  });
-}
+// ---------- pemutar ----------
+// Perangkat utama membunyikan musik. Layar lain memutar video yang sama tanpa suara dan mengikuti posisinya.
 /** Pindahkan pemutar ke jendela lain, atau kembali ke halaman bila tanpa argumen. */
 function moveVideo(win, box) {
   if (!win && host.win === window) return;
@@ -161,25 +163,29 @@ function moveVideo(win, box) {
   if (S) { render(); drive(); }
 }
 async function drive() {
-  if (!S.isMain) return stopPlayer();
   const c = current();
-  if (!c) return stopPlayer();
-  keepAwake();
+  if (!hasPlayer()) return stopPlayer();
+  const main = S.isMain, src = sourceOf(c.videoId), want = src + main;
+  if (main) keepAwake();
+  if (player && kind !== want) stopPlayer();
   if (!player) {
     const h = host;
-    try { await loadApi(h.win); } catch { return hint("YouTube tidak bisa dimuat. Periksa internet, lalu muat ulang halaman."); }
-    if (player || h !== host || !S.isMain || !current()) return;
+    try { await loadSource(src, h.win); } catch {
+      if (main) hint(`${SOURCE_NAMES[src]} tidak bisa dimuat. Periksa internet, lalu muat ulang halaman.`);
+      else { failed = S.playId; render(); }
+      return;
+    }
+    const now = current();
+    if (player || h !== host || !hasPlayer() || S.isMain !== main || sourceOf(now.videoId) !== src) return;
+    kind = want;
     slot = h.win.document.createElement("div");
+    slot.className = "slot";
     const inner = slot.appendChild(h.win.document.createElement("div"));
     h.box.prepend(slot);
-    const p = player = new h.win.YT.Player(inner, {
-      width: "100%", height: "100%",
-      playerVars: { autoplay: 0, controls: 1, playsinline: 1, rel: 0, origin: location.origin },
-      events: {
-        onReady: () => { if (p === player) { ready = true; apply(); } },
-        onStateChange: (e) => { if (p === player) onStateChange(e); },
-        onError: (e) => { if (p === player) onError(e); },
-      },
+    const p = player = createPlayer(src, h.win, inner, now, main, {
+      onReady: () => { if (p === player) { ready = true; apply(); } },
+      onStateChange: (e) => { if (p === player && S?.isMain) onStateChange(e); },
+      onError: (e) => { if (p === player) onError(e); },
     });
     return;
   }
@@ -187,18 +193,19 @@ async function drive() {
 }
 function apply() {
   const c = current();
-  if (!ready || !c || !S.isMain) return;
-  if (player.getVolume() !== S.volume) player.setVolume(S.volume);
+  if (!ready || !hasPlayer() || kind !== sourceOf(c.videoId) + S.isMain) return;
+  if (!S.isMain) player.mute();
+  else if (player.getVolume() !== S.volume) player.setVolume(S.volume);
   if (loadedPlay !== S.playId) {
     loadedPlay = S.playId; seenCue = S.cue;
-    const arg = { videoId: c.videoId, startSeconds: position() };
+    const arg = { videoId: c.videoId, startSeconds: position() + (S.isMain ? 0 : lead), song: c };
     if (S.playing) player.loadVideoById(arg); else player.cueVideoById(arg);
   } else if (seenCue !== S.cue) {
     seenCue = S.cue;
-    player.seekTo(position(), true);
+    player.seekTo(position() + (S.isMain ? 0 : lead), true);
   }
   const st = player.getPlayerState();
-  if (S.playing && st !== 1 && st !== 3) { player.playVideo(); waiting ||= Date.now(); }
+  if (S.playing && st !== 1 && st !== 3) { player.playVideo(); if (S.isMain) waiting ||= Date.now(); }
   if (!S.playing && (st === 1 || st === 3)) { quiet = Date.now(); player.pauseVideo(); }
   if (!S.playing) { waiting = 0; hint(""); }
 }
@@ -218,6 +225,7 @@ function onStateChange(e) {
   if (e.data === 0) send({ t: "ended", playId: S.playId });
 }
 function onError(e) {
+  if (!S.isMain) { failed = S.playId; stopPlayer(); render(); lyrics.update(); return; }
   if ([2, 5, 100, 101, 150].includes(e.data)) send({ t: "broken", playId: S.playId });
   else hint(`YouTube menolak memutar video ini (kode ${e.data}).`);
 }
@@ -230,8 +238,24 @@ function report(force) {
 }
 setInterval(() => {
   report();
-  if (waiting && Date.now() - waiting > 3000 && S?.playing && S.isMain && player?.getPlayerState?.() !== 3) hint("Browser menahan suara. Ketuk videonya untuk mulai.");
+  if (waiting && Date.now() - waiting > 3000 && S?.playing && S.isMain && player?.getPlayerState?.() !== 3) hint("Browser menahan suara. Ketuk pemutarnya untuk mulai.");
 }, 2000);
+/** Jaga video di layar lain tetap seiring dengan perangkat utama. */
+function follow() {
+  if (!ready || !S || S.isMain || !player || loadedPlay !== S.playId || document.hidden) return;
+  if (!player.isMuted()) player.mute();
+  const st = player.getPlayerState();
+  if (!S.playing) { if (st === 1) player.pauseVideo(); return; }
+  if (st === 2 || st === 5) return player.playVideo();
+  if (st !== 1) return;
+  const late = position() - player.getCurrentTime(), since = Date.now() - sought;
+  if (Math.abs(late) < 0.7 || since < 4000) return;
+  // Setelah lompat, video butuh waktu memuat. Selisih yang tersisa dipakai untuk lompatan berikutnya.
+  if (since < 12000 && Math.abs(late) < 4) lead = Math.max(0, Math.min(3, lead + late));
+  sought = Date.now();
+  player.seekTo(position() + lead, true);
+}
+setInterval(follow, 1000);
 function stopPlayer() {
   if (player) {
     try { player.destroy(); } catch {} // jendelanya mungkin sudah ditutup
@@ -251,7 +275,7 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden && S?
 
 // Di perangkat utama posisi dibaca langsung dari pemutar supaya lirik tepat.
 const exact = () => (S?.isMain && ready && loadedPlay === S.playId && seenCue === S.cue && player.getPlayerState() === 1 ? player.getCurrentTime() : position());
-const lyrics = initLyrics({ $, el, store, send, toast, mmss, current, state: () => S, position: exact, moveVideo, toggle: () => $("play").click() });
+const lyrics = initLyrics({ $, el, store, send, toast, mmss, current, state: () => S, position: exact, moveVideo, hasPlayer, toggle: () => $("play").click() });
 
 // ---------- tombol ----------
 $("play").onclick = () => send({ t: S.playing || S.frozen ? "pause" : "play" });
@@ -261,6 +285,7 @@ $("shuffle").onclick = () => send({ t: "shuffle" });
 $("repeat").onclick = () => send({ t: "repeat", on: !S.repeat });
 $("take").onclick = () => send({ t: "take" });
 $("release").onclick = () => send({ t: "release" });
+$("video").onclick = () => { showVideo = !showVideo; failed = null; store.set("pb-video", showVideo ? "on" : "off"); render(); drive(); lyrics.update(); };
 $("seek").oninput = () => { seeking = true; $("now").textContent = mmss($("seek").value); };
 $("seek").onchange = () => { seeking = false; send({ t: "seek", pos: +$("seek").value }); };
 let volTimer;
@@ -272,23 +297,23 @@ $("share").onclick = async () => {
   try { await navigator.clipboard.writeText(url); toast("Link sudah disalin. Kirim ke teman-temanmu."); } catch { toast(url); }
 };
 
-const isLink = (t) => /^(https?:\/\/)?([\w-]+\.)*(youtube\.com|youtu\.be|youtube-nocookie\.com)\//i.test(t);
+const isLink = (t) => /^(https?:\/\/)?([\w-]+\.)*(youtube\.com|youtu\.be|youtube-nocookie\.com|soundcloud\.com|audius\.co|spotify\.com|spotify\.link)\//i.test(t) || /^https?:\/\//i.test(t);
 function add(link) { $("addBtn").disabled = true; $("addMsg").textContent = ""; send({ t: "add", link }); setTimeout(() => { $("addBtn").disabled = false; }, 8000); }
-$("q").oninput = () => { if (canSearch) $("addBtn").textContent = isLink($("q").value.trim()) ? "Tambah" : "Cari"; };
+$("q").oninput = () => { $("addBtn").textContent = isLink($("q").value.trim()) ? "Tambah" : "Cari"; };
 $("addForm").onsubmit = async (e) => {
   e.preventDefault();
   const q = $("q").value.trim();
   if (!q) return;
-  if (isLink(q) || !canSearch) return add(q);
+  if (isLink(q)) return add(q);
   $("addBtn").disabled = true; $("addMsg").textContent = "Mencari…";
   try {
-    const d = await (await fetch("/api/search?q=" + encodeURIComponent(q))).json();
+    const d = await (await fetch(`/api/search?src=${$("src").value}&q=` + encodeURIComponent(q))).json();
     if (d.error) throw new Error(d.error);
     $("addMsg").textContent = d.items.length ? "" : "Tidak ada hasil. Coba kata lain.";
-    $("results").replaceChildren(...d.items.map((x) => {
-      const go = (ev) => { add("https://youtu.be/" + x.videoId); ev.currentTarget.closest(".song").remove(); };
+    $("results").replaceChildren(el("p", { className: "small", textContent: `Hasil dari ${SOURCE_NAMES[$("src").value]}` }), ...d.items.map((x) => {
+      const go = (ev) => { add(sourceOf(x.videoId) === "yt" ? "https://youtu.be/" + x.videoId : x.videoId); ev.currentTarget.closest(".song").remove(); };
       return el("div", { className: "song" }, el("button", { type: "button", className: "pick", title: "Tambah ke antrean", onclick: go },
-        el("img", { src: thumb(x.videoId), alt: "", loading: "lazy" }), el("span", {}, el("b", { textContent: x.title }), el("small", { textContent: x.channel }))), iconBtn(PLUS, `Tambah: ${x.title}`, go));
+        el("img", { src: thumb(x), alt: "", loading: "lazy" }), el("span", {}, el("b", { textContent: x.title }), el("small", { textContent: x.channel }))), iconBtn(PLUS, `Tambah: ${x.title}`, go));
     }), el("button", { type: "button", textContent: "Tutup hasil", onclick: () => { $("results").hidden = true; } }));
     $("results").hidden = !d.items.length;
   } catch (err) { $("addMsg").textContent = err.message || "Pencarian gagal."; }

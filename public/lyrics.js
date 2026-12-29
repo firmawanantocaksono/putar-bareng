@@ -1,7 +1,7 @@
 // Panel lirik, terjemahan, dan jendela picture in picture (isinya lirik atau video).
 const LANGS = { id: "Indonesia", en: "Inggris", ms: "Melayu", jv: "Jawa", su: "Sunda", ja: "Jepang", ko: "Korea", zh: "Mandarin", ar: "Arab", hi: "Hindi", es: "Spanyol", fr: "Prancis", de: "Jerman", pt: "Portugis", th: "Thai", vi: "Vietnam" };
 
-export function initLyrics({ $, el, store, send, toast, mmss, current, state, position, moveVideo, toggle }) {
+export function initLyrics({ $, el, store, send, toast, mmss, current, state, position, moveVideo, hasPlayer, toggle }) {
   let video = null, asked = null, data = null, tr = null, lang = store.get("pb-lang") || "", at = -1;
   const views = new Set();
 
@@ -55,7 +55,8 @@ export function initLyrics({ $, el, store, send, toast, mmss, current, state, po
     }
     // Durasi dipakai untuk memilih versi lirik yang tepat, jadi tunggu sampai diketahui.
     if (c && !asked && state().dur > 0) { asked = video; message("Mencari lirik…"); send({ t: "lyrics", v: video }); }
-    if (win && shown === "video" && !state().isMain) fill("lyrics");
+    if (win && mode === "video" && (shown === "video") !== hasPlayer()) fill("video");
+    if (win) win.document.getElementById("pm").hidden = !hasPlayer();
     if (win) { win.document.getElementById("pp").textContent = state().playing || state().frozen ? "Jeda" : "Putar"; }
     draw();
   }
@@ -110,7 +111,7 @@ export function initLyrics({ $, el, store, send, toast, mmss, current, state, po
   function note(text) { $("pipNote").textContent = text; $("pipNote").hidden = !text; }
   /** Isi jendela kecil dengan lirik atau video; bisa diganti saat jendelanya terbuka. */
   function fill(want) {
-    if (want === "video" && !state()?.isMain) { toast("Video hanya ada di perangkat utama, jadi di sini yang tampil lirik."); want = "lyrics"; }
+    if (want === "video" && !hasPlayer()) want = "lyrics"; // lagu ini tidak punya video, atau videonya dimatikan
     if (want === shown) return;
     const d = win.document;
     views.forEach((v) => { if (v.box !== $("lines")) views.delete(v); });
@@ -126,7 +127,7 @@ export function initLyrics({ $, el, store, send, toast, mmss, current, state, po
       paint(makeView(box));
     }
     d.getElementById("pm").textContent = want === "video" ? "Lihat lirik" : "Lihat video";
-    d.getElementById("pm").hidden = !state()?.isMain;
+    d.getElementById("pm").hidden = !hasPlayer();
   }
   function choose(want) { mode = want; store.set("pb-pip", mode); $("pipMode").value = mode; note(""); if (win) fill(mode); }
   async function openWindow() {
@@ -200,9 +201,9 @@ export function initLyrics({ $, el, store, send, toast, mmss, current, state, po
       if (win) return win.close();
       if (document.pictureInPictureElement) return await document.exitPictureInPicture();
       if (docPip) return await openWindow();
-      if (mode === "video") return note(state()?.isMain
+      if (mode === "video") return note(hasPlayer()
         ? `Di alamat atau browser ini, buka videonya dari pemutar YouTube: klik kanan dua kali pada video di atas, lalu pilih "Picture in picture". Tombol ini bisa membukanya langsung di Chrome lewat https${/^[\d.]+$/.test(location.hostname) ? ` atau http://localhost:${location.port} di komputer yang menjalankan aplikasinya` : ""}.`
-        : "Video hanya ada di perangkat utama. Pilih jendela lirik untuk perangkat ini.");
+        : "Lagu ini tidak punya video di layar ini. Pilih jendela lirik.");
       if (canVideo) return await video2.requestPictureInPicture();
       toast("Browser ini belum mendukung picture in picture. Coba Chrome atau Edge di komputer.");
     } catch { toast("Picture in picture tidak bisa dibuka. Coba klik sekali lagi."); }

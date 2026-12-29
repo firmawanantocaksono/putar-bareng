@@ -51,6 +51,7 @@
         <span id="where"></span>
         <button id="take" hidden>Bunyikan di perangkat ini</button>
         <button id="release" hidden>Lepas suara</button>
+        <button id="video" hidden>Matikan video</button>
       </div>
     </section>
 
@@ -75,10 +76,11 @@
 
     <section id="list" aria-label="Antrean">
       <form id="addForm">
-        <label for="q" id="qLabel">Tempel link YouTube</label>
-        <div class="row"><input id="q" autocomplete="off" enterkeyhint="go" placeholder="https://youtu.be/…"><button class="primary" id="addBtn">Tambah</button></div>
+        <label for="q" id="qLabel">Cari lagu atau tempel link</label>
+        <div class="row"><input id="q" autocomplete="off" enterkeyhint="go" placeholder="Judul, penyanyi, atau link"><button class="primary" id="addBtn">Cari</button></div>
+        <label id="srcRow">Cari di <select id="src"><option value="au">Audius</option></select></label>
         <p id="addMsg" role="status"></p>
-        <a id="ytlink" href="https://www.youtube.com" target="_blank" rel="noopener">Cari lagunya di YouTube, lalu salin link-nya</a>
+        <a id="ytlink" href="https://www.youtube.com" target="_blank" rel="noopener">Buka YouTube, lalu tempel link videonya di sini</a>
       </form>
       <div id="results" hidden></div>
       <div class="qhead"><h2>Antrean</h2><span id="count"></span><button id="shuffle">Acak</button><button id="repeat" aria-pressed="false">Ulangi</button></div>
