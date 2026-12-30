@@ -153,18 +153,20 @@ function nudge(uid, dir) {
   if (i < 0 || !S.queue[i + dir]) return;
   move(uid, S.queue[dir < 0 ? i - 1 : i + 2]?.uid ?? null);
 }
+/** Letak kursor di dalam isi daftar, tidak terpengaruh gulungan daftar maupun halaman. */
+const inList = (y) => y - $("queue").getBoundingClientRect().top + $("queue").scrollTop;
 function grab(e, li) {
   dragged = 0;
   if (e.button || drag) return;
-  const rows = [...$("queue").children].map((n) => { const r = n.getBoundingClientRect(); return { n, uid: n.dataset.uid, top: r.top + scrollY, h: r.height }; });
+  const rows = [...$("queue").children].map((n) => { const r = n.getBoundingClientRect(); return { n, uid: n.dataset.uid, top: inList(r.top), h: r.height }; });
   const from = rows.findIndex((r) => r.n === li);
   if (from < 0) return;
-  drag = { li, rows, from, to: from, me: rows[from], y0: e.clientY + scrollY, y: e.clientY, id: e.pointerId, on: false };
+  drag = { li, rows, from, to: from, me: rows[from], y0: inList(e.clientY), y: e.clientY, id: e.pointerId, on: false };
   e.currentTarget.setPointerCapture(e.pointerId);
 }
 function dragTo() {
   const d = drag, last = d.rows.at(-1);
-  const dy = Math.max(d.rows[0].top - d.me.top, Math.min(last.top + last.h - d.me.h - d.me.top, d.y + scrollY - d.y0));
+  const dy = Math.max(d.rows[0].top - d.me.top, Math.min(last.top + last.h - d.me.h - d.me.top, inList(d.y) - d.y0));
   if (!d.on) {
     if (Math.abs(dy) < 5) return;
     d.on = true;
@@ -182,12 +184,18 @@ function dragTo() {
   });
   d.li.style.transform = `translateY(${dy}px)`;
 }
-/** Gulir halaman saat lagu dibawa ke tepi layar. */
+/** Gulir daftar (atau halaman, bila tepi daftar di luar layar) saat lagu dibawa ke tepi. */
 function edge() {
   if (!drag?.on) return;
-  const low = document.querySelector("footer").getBoundingClientRect().top - 60;
-  const v = drag.y < 70 ? drag.y - 70 : drag.y > low ? drag.y - low : 0;
-  if (v) { scrollBy(0, Math.max(-14, Math.min(14, v / 4))); dragTo(); }
+  const q = $("queue"), r = q.getBoundingClientRect(), foot = document.querySelector("footer").getBoundingClientRect().top;
+  const high = Math.max(r.top, 0) + 24, low = Math.min(r.bottom, foot) - 24;
+  const v = drag.y < high ? drag.y - high : drag.y > low ? drag.y - low : 0;
+  if (v) {
+    const by = Math.sign(v) * Math.min(12, 2 + Math.abs(v) / 4), was = q.scrollTop;
+    q.scrollTop += by;
+    if (q.scrollTop === was && (v < 0 ? r.top < 0 : r.bottom > foot)) scrollBy(0, by);
+    dragTo();
+  }
   requestAnimationFrame(edge);
 }
 function drop(ok) {
@@ -217,7 +225,7 @@ function grip(x, li) {
   return b;
 }
 
-let queueKey = "";
+let queueKey = "", shownSong = null;
 function render() {
   const c = current(), on = S.playing || S.frozen;
   $("title").textContent = c ? c.title : "";
@@ -246,6 +254,7 @@ function render() {
     queueKey = key;
     // Fokus keyboard tetap di tombol yang sama setelah daftar digambar ulang.
     const was = $("queue").contains(document.activeElement) && document.activeElement, wasUid = was && was.closest("li").dataset.uid, wasClass = was && was.className;
+    const top = $("queue").scrollTop;
     $("queue").replaceChildren(...S.queue.map((x, i) => {
       const now = x.uid === S.current;
       const li = el("li", { className: now ? "song now" : "song" },
@@ -265,6 +274,15 @@ function render() {
       li.append(iconBtn(BIN, `Hapus: ${x.title}`, () => send({ t: "remove", uid: x.uid })));
       return li;
     }));
+    $("queue").scrollTop = top;
+    if (shownSong !== S.current) { // lagu berganti: pastikan terlihat di daftar
+      shownSong = S.current;
+      const li = $("queue").querySelector(".now");
+      if (li) {
+        const a = li.getBoundingClientRect(), q = $("queue").getBoundingClientRect();
+        if (a.top < q.top || a.bottom > q.bottom) $("queue").scrollTop += a.top - q.top;
+      }
+    }
     if (was) {
       const li = [...$("queue").children].find((n) => n.dataset.uid === wasUid);
       const again = li && [...li.querySelectorAll("button")].find((b) => b.className === wasClass && !b.disabled);

@@ -238,6 +238,20 @@ try {
   a = await at(ani, 1); await ani.mouse.move(a.x, a.y); await ani.mouse.down(); await ani.mouse.move(a.x, a.y + 90, { steps: 4 }); await ani.keyboard.press("Escape"); await ani.mouse.up();
   await until("Escape membatalkan geseran", () => same(list));
 
+  // Tinggi antrean dan gulirannya
+  const box = (p, s) => p.evaluate(`(()=>{const r=document.querySelector('${s}').getBoundingClientRect();return{t:r.top,b:r.bottom}})()`);
+  await until("antrean setinggi bagian video", async () => { const s = await box(ani, "#stage"), l = await box(ani, "#list"); return Math.abs(s.t - l.t) < 1 && Math.abs(s.b - l.b) < 1; });
+  await until("daftar lagu bisa digulir", () => ani.evaluate("(()=>{const q=document.getElementById('queue');return q.scrollHeight>q.clientHeight+20&&q.clientHeight>120})()"));
+  await ani.evaluate("scrollTo(0,0);document.getElementById('queue').scrollTop=0"); list = await order(ani); const len = list.split(",").length;
+  await ani.screenshot({ path: SHOTS + "antrean.png" });
+  a = await at(ani, 1); const edgeY = (await box(ani, "#queue")).b - 6;
+  await ani.mouse.move(a.x, a.y); await ani.mouse.down(); await ani.mouse.move(a.x, edgeY, { steps: 5 });
+  await until("daftar bergulir sendiri saat lagu dibawa ke tepi", () => ani.evaluate("(()=>{const q=document.getElementById('queue');return q.scrollTop>=q.scrollHeight-q.clientHeight-1})()"));
+  await ani.mouse.move(a.x, edgeY + 30, { steps: 2 }); await ani.mouse.up(); list = shifted(list, 1, len - 1); await until("lagu sampai di urutan terakhir", () => same(list));
+  await ani.evaluate("document.getElementById('queue').scrollTop=0"); await budi.locator("#queue .pick").last().click();
+  await until("lagu yang diputar digulir agar terlihat", async () => { const s = await box(ani, "#queue"), l = await box(ani, "#queue .now"); return l.t >= s.t - 1 && l.b <= s.b + 1; });
+  await budi.locator("#list").evaluate((n) => n.scrollIntoView()); await budi.screenshot({ path: SHOTS + "antrean-hp.png" });
+
   // Tamu iseng langsung lewat WebSocket
   const raw = new WebSocket(`ws://localhost:${PORT}/ws/${path.split("/")[2]}`); const got = [];
   raw.onmessage = (e) => got.push(e.data); await new Promise((r) => raw.onopen = r);
