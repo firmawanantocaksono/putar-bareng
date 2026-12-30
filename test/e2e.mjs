@@ -69,6 +69,10 @@ try {
   await ani.screenshot({ path: SHOTS + "home.png" });
   await ani.click("#create"); await ani.waitForURL(/\/r\//);
   const path = new URL(ani.url()).pathname;
+  // Skrip kedua YouTube gagal dimuat sekali: berjalan bersamaan dengan uji lain karena menunggu batas waktu.
+  const dodi = await person("Dodi", "/r/ruangmacet22"); let asked = 0;
+  await dodi.route("https://www.youtube.com/iframe_api", (r) => r.fulfill({ contentType: "text/javascript", body: asked++ ? "if(window.YT)throw Error('YT lama masih ada');" + YT : "window.YT={loading:1,loaded:0}" }));
+  await dodi.enter(); await dodi.add("https://youtu.be/aaaaaaaaaa2");
   await ani.enter();
   await until("pembuat ruang menjadi perangkat utama", async () => (await ani.textContent("#where")).includes("di perangkat ini"));
   const budi = await person("Budi", path, { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }); await budi.enter();
@@ -273,6 +277,9 @@ try {
   await until("tab kedua mengambil suara", () => ani.yt("y.m")); await twin.close(); await until("tab pertama melanjutkan saat tab kedua ditutup", () => ani.yt("y.s===1&&!y.m"));
   const vol = (v) => budi.evaluate(`(()=>{const s=document.getElementById('volume');s.value=${v};s.oninput()})()`);
   await vol(0); await until("volume 0 dijelaskan", async () => (await ani.textContent("#silentText")).includes("Volume sedang 0") && !(await ani.isVisible("#sound"))); await vol(50); await until("volume kembali", async () => !(await ani.isVisible("#silent")));
+
+  await until("pulih sendiri setelah skrip YouTube macet", async () => asked === 2 && (await dodi.yt("y.s===1&&!y.m")) && !(await dodi.isVisible("#silent")) && !(await dodi.isVisible("#hint")), 150);
+  await dodi.context().close();
 
   // Tamu iseng langsung lewat WebSocket
   const raw = new WebSocket(`ws://localhost:${PORT}/ws/${path.split("/")[2]}`); const got = [];

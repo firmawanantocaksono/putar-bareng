@@ -324,7 +324,7 @@ async function drive() {
   if (!player) {
     const h = host;
     try { await loadSource(src, h.win); } catch {
-      if (main) hint(`${SOURCE_NAMES[src]} tidak bisa dimuat. Periksa internet, lalu muat ulang halaman.`);
+      if (main) hint(`${SOURCE_NAMES[src]} belum bisa dimuat. Mencoba lagi. Kalau terus begini, periksa internet.`);
       else { failed = S.playId; render(); }
       return;
     }

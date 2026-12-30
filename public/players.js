@@ -4,8 +4,14 @@ export const sourceOf = (v) => (/^(au|sc):/.test(v || "") ? v.slice(0, 2) : "yt"
 export const SOURCE_NAMES = { yt: "YouTube", au: "Audius", sc: "SoundCloud" };
 
 const script = (w, src, key, done) => w[key] ||= new Promise((ok, fail) => {
-  done(ok);
-  w.document.head.append(Object.assign(w.document.createElement("script"), { src, onload: () => done(ok, true), onerror: () => { w[key] = null; fail(new Error(src)); } }));
+  const tag = Object.assign(w.document.createElement("script"), { src });
+  // Skrip YouTube memuat skrip kedua. Bila yang kedua gagal tidak ada kabar apa pun, jadi dibatasi waktu
+  // dan dibersihkan supaya percobaan berikutnya benar-benar mulai dari awal.
+  const giveUp = () => { clearTimeout(timer); tag.remove(); w[key] = null; if (key === "ytLoading" && !w.YT?.loaded) w.YT = undefined; fail(new Error(src)); };
+  const timer = setTimeout(giveUp, 8000), good = () => { clearTimeout(timer); ok(); };
+  tag.onload = () => done(good, true); tag.onerror = giveUp;
+  done(good);
+  w.document.head.append(tag);
 });
 export function loadSource(src, w) {
   if (src === "yt") return script(w, "https://www.youtube.com/iframe_api", "ytLoading", (ok) => { w.onYouTubeIframeAPIReady = ok; });
