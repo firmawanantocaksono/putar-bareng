@@ -50,8 +50,14 @@
       <div id="output">
         <span id="where"></span>
         <button id="take" hidden>Bunyikan di perangkat ini</button>
+        <button id="pick" aria-expanded="false" aria-controls="devices">Pilih perangkat</button>
         <button id="release" hidden>Lepas suara</button>
         <button id="video" hidden>Matikan video</button>
+      </div>
+      <div id="devices" role="group" aria-labelledby="devHead" hidden>
+        <h3 id="devHead">Bunyikan musik di</h3>
+        <ul id="devList"></ul>
+        <p class="small">Perangkat lain muncul di sini setelah membuka link ruang ini dan menekan Masuk.</p>
       </div>
     </section>
 

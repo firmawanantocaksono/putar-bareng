@@ -119,11 +119,26 @@ try {
   await ani.enter(); await until("perangkat utama kembali: musik lanjut", () => ani.yt("y.vid==='aaaaaaaaaa4'&&y.s===1"));
   await ani.click("#release"); await until("suara dilepas", async () => (await budi.isVisible("#take")) && (await ani.yt("y.m")));
   await budi.click("#take"); await until("suara pindah ke perangkat lain", () => budi.yt("y.vid==='aaaaaaaaaa4'&&y.s===1&&!y.m"));
-  await until("pembuat ruang bisa mengambil kembali", async () => ani.isVisible("#take"));
-  await ani.click("#take"); await until("suara kembali ke pembuat ruang", async () => (await ani.yt("y.s===1&&!y.m")) && (await budi.yt("y.m")));
+  await ani.click("#pick");
+  await until("daftar perangkat berisi nama dan jenisnya", async () => (await ani.locator(".dev").count()) === 2 && /Ani.*Linux.*perangkat ini/.test(await ani.locator(".dev").filter({ hasText: "Ani" }).textContent()) && (await ani.locator(".dev.on").textContent()).includes("Budi"));
+  await until("daftar perangkat tidak tertutup bilah pemutar", () => ani.evaluate("document.getElementById('devices').getBoundingClientRect().bottom<=document.querySelector('footer').getBoundingClientRect().top"));
+  await ani.screenshot({ path: SHOTS + "perangkat.png" });
+  await ani.locator(".dev", { hasText: "Ani" }).click(); await until("daftar tertutup setelah memilih", async () => !(await ani.isVisible("#devices")));
+  await until("suara kembali ke pembuat ruang", async () => (await ani.yt("y.s===1&&!y.m")) && (await budi.yt("y.m")));
 
   await budi.add("https://youtu.be/gagal000000"); await until("lagu tanpa judul tetap masuk", async () => (await budi.locator("#queue li").last().textContent()).includes("Video YouTube"));
   await budi.locator("#queue .pick").last().click(); await until("judul dilengkapi dari pemutar", async () => (await budi.textContent("#title")) === "Judul dari pemutar");
+
+  const cici = await person("Cici", path); await cici.enter();
+  await cici.click("#pick"); await until("perangkat baru muncul di daftar", async () => (await cici.locator(".dev").count()) === 3);
+  const wasAt = await ani.yt("y.p");
+  await cici.locator(".dev", { hasText: "Budi" }).click();
+  await until("orang ketiga memindahkan suara ke perangkat lain", async () => (await budi.yt("y.s===1&&!y.m")) && (await ani.yt("y.m")) && (await cici.yt("y.m")));
+  await until("lagu lanjut dari posisi yang sama", async () => { const p = await budi.yt("y.p"); return p >= wasAt - 1 && p < wasAt + 8; });
+  await budi.click("#pick"); await until("hanya satu perangkat yang aktif", async () => (await budi.locator(".dev.on").count()) === 1 && (await budi.locator(".dev.on").textContent()).includes("Budi"));
+  await budi.locator("#devices").scrollIntoViewIfNeeded(); await budi.screenshot({ path: SHOTS + "perangkat-hp.png" });
+  await budi.locator(".dev", { hasText: "Ani" }).click(); await until("suara dikembalikan dari HP", async () => (await ani.yt("y.s===1&&!y.m")) && (await budi.yt("y.m")));
+  await ani.click("#pick"); await cici.context().close(); await until("perangkat yang pergi hilang dari daftar", async () => (await ani.locator(".dev").count()) === 2); await ani.click("#pick");
 
   // Lirik, terjemahan, picture in picture
   await budi.add("https://youtu.be/aaaaaaaaaa1"); await until("lagu berlirik masuk", async () => (await ani.locator("#queue .pick", { hasText: "Senja" }).count()) > 0);
@@ -229,8 +244,8 @@ try {
   raw.send(JSON.stringify({ t: "hello", id: "iseng", name: "Iseng" }));
   const aniId = await ani.evaluate("localStorage.getItem('pb-id')");
   await until("id rahasia tidak bocor", () => got.length > 1 && !got.join().includes(aniId));
-  raw.send(JSON.stringify({ t: "take" })); raw.send("bukan json"); raw.send(JSON.stringify({ t: "seek", pos: "x" }));
-  await until("tamu tidak bisa merebut suara", () => got.join().includes("masih terhubung"));
+  raw.send(JSON.stringify({ t: "use", pid: "tidakada" })); raw.send(JSON.stringify({ t: "use" })); raw.send("bukan json"); raw.send(JSON.stringify({ t: "seek", pos: "x" }));
+  await until("perangkat yang tidak ada ditolak", async () => got.join().includes("tidak terhubung") && (await ani.yt("!y.m")));
   raw.close();
   const w = await budi.evaluate("document.documentElement.scrollWidth"); await until("tidak melebar di ponsel", () => w <= 390);
   await until("tanpa error JavaScript", () => !errors.length);

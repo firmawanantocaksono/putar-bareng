@@ -33,6 +33,11 @@ Tanpa ini, lagu ditambahkan dengan menempel link YouTube. Untuk mencari dari dal
 
 Kuota bawaan Google adalah 100 pencarian per hari. Pencarian yang sama disimpan sehari.
 
+## Perangkat yang membunyikan musik
+
+Orang pertama yang masuk menjadi perangkat utama. Setelah itu siapa pun di ruang bisa menekan "Pilih perangkat" dan memindahkan
+suara ke perangkat lain yang sedang membuka ruang. Lagu lanjut dari posisi yang sama, dan hanya satu perangkat yang bersuara.
+
 ## Sumber musik
 
 - **YouTube:** tempel link, atau cari langsung bila API key terpasang. Videonya tampil di semua layar tanpa suara, kecuali di

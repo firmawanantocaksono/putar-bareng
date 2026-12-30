@@ -25,7 +25,6 @@ const emptyState = () => ({
   frozen: false,    // seharusnya berputar, tetapi perangkat utama sedang tidak terhubung
   main: null,       // id rahasia perangkat utama (sumber suara)
   mainName: "",
-  owner: null,      // id rahasia pembuat ruang; selalu boleh mengambil kembali suara
 });
 
 export class Room extends DurableObject {
@@ -78,7 +77,7 @@ export class Room extends DurableObject {
     const seen = new Map();
     for (const w of this.people(except)) {
       const a = w.deserializeAttachment();
-      seen.set(a.id, { name: a.name, main: a.main || !!seen.get(a.id)?.main });
+      seen.set(a.id, { pid: a.pid, name: a.name, device: a.device, main: a.main || !!seen.get(a.id)?.main });
     }
     return [...seen.values()];
   }
@@ -86,9 +85,9 @@ export class Room extends DurableObject {
 
   /** Keadaan untuk satu koneksi. Id rahasia tidak pernah dikirim ke orang lain. */
   view(ws, online = this.online()) {
-    const { main, owner, ...pub } = this.s;
+    const { main, owner, ...pub } = this.s; // `owner` masih ada di ruang lama
     const a = ws.deserializeAttachment();
-    return { ...pub, online, isMain: a.main, canTake: !a.main && (!online || a.id === owner) };
+    return { ...pub, online, isMain: a.main, me: a.pid };
   }
   claim(ws) {
     const me = ws.deserializeAttachment();
@@ -170,9 +169,10 @@ export class Room extends DurableObject {
     if (m.t === "hello") {
       const id = clean(m.id, 40);
       if (!id) return;
-      ws.serializeAttachment({ id, name: clean(m.name, 24) || "Tamu", main: false });
+      // `pid` adalah tanda perangkat yang boleh dilihat orang lain. Tab lain di browser yang sama memakai pid yang sama.
+      const twin = this.people(ws).map((w) => w.deserializeAttachment()).find((a) => a.id === id);
+      ws.serializeAttachment({ id, pid: twin?.pid || uid(), name: clean(m.name, 24) || "Tamu", device: clean(m.device, 40), main: false });
       // Orang pertama di ruang menjadi perangkat utama; ia tetap utama saat kembali.
-      if (!this.s.owner) this.s.owner = id;
       if (!this.s.main || this.s.main === id) this.claim(ws);
       await this.commit();
       this.broadcast({ t: "people", people: this.roster() });
@@ -254,12 +254,15 @@ export class Room extends DurableObject {
         if (!Number.isFinite(m.v)) return;
         s.volume = Math.round(Math.min(100, Math.max(0, m.v)));
         return this.commit();
-      case "take":
-        if (me.main) return;
-        if (this.online() && me.id !== s.owner) return this.send(ws, { t: "error", text: "Perangkat utama masih terhubung. Minta ia melepas suara dulu." });
-        this.claim(ws);
-        await this.commit(`Suara sekarang keluar dari perangkat ${who}`);
+      case "use": { // pilih perangkat yang membunyikan musik; siapa pun boleh
+        const same = this.people().filter((w) => w.deserializeAttachment().pid === m.pid);
+        if (!same.length) return this.send(ws, { t: "error", text: "Perangkat itu sudah tidak terhubung." });
+        if (same.some((w) => w.deserializeAttachment().main)) return;
+        const target = same.includes(ws) ? ws : same.at(-1), to = target.deserializeAttachment();
+        this.claim(target);
+        await this.commit(target === ws ? `Suara sekarang keluar dari perangkat ${who}` : `${who} memindahkan suara ke ${to.name}${to.device ? ` (${to.device})` : ""}`);
         return this.broadcast({ t: "people", people: this.roster() });
+      }
       case "release":
         if (!me.main) return;
         ws.serializeAttachment({ ...me, main: false });

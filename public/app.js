@@ -49,11 +49,19 @@ if (mini) {
   }).catch(() => {});
 }
 
+/** Misalnya "iPhone, Safari", supaya perangkat dengan nama orang yang sama bisa dibedakan. */
+function deviceName() {
+  const ua = navigator.userAgent, find = (list) => list.find(([re]) => re.test(ua))?.[1];
+  const os = /Macintosh/.test(ua) && navigator.maxTouchPoints > 1 ? "iPad" : find([[/iPhone/, "iPhone"], [/iPad/, "iPad"], [/Android/, "Android"], [/Macintosh/, "Mac"], [/Windows/, "Windows"], [/CrOS/, "Chromebook"], [/Linux/, "Linux"]]);
+  const app = find([[/Edg/, "Edge"], [/OPR/, "Opera"], [/SamsungBrowser/, "Samsung Internet"], [/Firefox|FxiOS/, "Firefox"], [/Chrome|CriOS/, "Chrome"], [/Safari/, "Safari"]]);
+  return [os, app].filter(Boolean).join(", ");
+}
+
 // ---------- koneksi ----------
 function connect() {
   ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws/${room}`);
   const mine = ws;
-  ws.onopen = () => { retry = 0; $("offline").hidden = true; send({ t: "hello", id, name }); };
+  ws.onopen = () => { retry = 0; $("offline").hidden = true; send({ t: "hello", id, name, device: deviceName() }); };
   ws.onmessage = (e) => { if (mine === ws) receive(JSON.parse(e.data)); };
   ws.onclose = () => {
     if (mine !== ws) return;
@@ -102,7 +110,31 @@ const position = () => { const p = S.playing ? S.pos + (Date.now() + offset - S.
 let toastTimer;
 function toast(text) { $("toast").textContent = text; $("toast").hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { $("toast").hidden = true; }, 3500); }
 
-function renderPeople() { $("people").textContent = `${lastPeople.length} orang: ${lastPeople.map((p) => p.name).join(", ")}`; $("people").title = lastPeople.map((p) => p.name).join(", "); }
+function renderPeople() { $("people").textContent = `${lastPeople.length} orang: ${lastPeople.map((p) => p.name).join(", ")}`; $("people").title = lastPeople.map((p) => p.name).join(", "); renderDevices(); }
+
+/** Daftar perangkat di ruang ini. Yang dipilih menjadi satu-satunya sumber suara. */
+let deviceKey = "";
+function renderDevices() {
+  const key = S?.me + JSON.stringify(lastPeople);
+  if (!S || key === deviceKey) return;
+  deviceKey = key;
+  const had = $("devList").contains(document.activeElement) && document.activeElement.dataset.pid;
+  $("devList").replaceChildren(...lastPeople.map((p) => {
+    const info = [p.device, p.pid === S.me && "perangkat ini", p.main && "sedang dipakai"].filter(Boolean).join(", ");
+    const b = el("button", { type: "button", className: p.main ? "dev on" : "dev", onclick: () => { if (!p.main) send({ t: "use", pid: p.pid }); showDevices(false); } },
+      el("b", { textContent: p.name }), el("small", { textContent: info }));
+    b.dataset.pid = p.pid;
+    if (p.main) b.setAttribute("aria-current", "true");
+    return el("li", {}, b);
+  }));
+  if (had) ([...$("devList").querySelectorAll("button")].find((b) => b.dataset.pid === had) || $("pick")).focus();
+}
+function showDevices(on) {
+  const inside = $("devices").contains(document.activeElement);
+  $("devices").hidden = !on; $("pick").setAttribute("aria-expanded", on);
+  if (!on && inside) $("pick").focus();
+  if (on) $("devices").scrollIntoView({ block: "nearest" });
+}
 
 // ---------- ubah urutan antrean ----------
 let drag = null, moving = null, dragged = 0;
@@ -201,7 +233,7 @@ function render() {
   if (Date.now() - volTouched > 1500) $("volume").value = S.volume;
 
   $("where").textContent = S.isMain ? "Musik terdengar di perangkat ini." + (/^[\d.]+$/.test(location.hostname) ? ` YouTube menolak sebagian lagu di alamat ini. Kalau ini komputer yang menjalankan aplikasinya, pakai http://localhost:${location.port}.` : "") : S.online ? `Musik terdengar di perangkat ${S.mainName}. Kamu jadi remote.` : "Belum ada perangkat yang membunyikan musik.";
-  $("take").hidden = !S.canTake; $("release").hidden = !S.isMain;
+  $("take").hidden = S.online; renderDevices(); $("release").hidden = !S.isMain;
   $("video").hidden = S.isMain || !c || sourceOf(c.videoId) !== "yt";
   $("video").textContent = showVideo ? "Matikan video" : "Tampilkan video";
   const showCover = !!c && !hasPlayer();
@@ -382,7 +414,9 @@ $("next").onclick = () => send({ t: "next" });
 $("prev").onclick = () => send({ t: "prev" });
 $("shuffle").onclick = () => send({ t: "shuffle" });
 $("repeat").onclick = () => send({ t: "repeat", on: !S.repeat });
-$("take").onclick = () => send({ t: "take" });
+$("take").onclick = () => send({ t: "use", pid: S.me });
+$("pick").onclick = () => showDevices($("devices").hidden);
+$("devices").onkeydown = (e) => { if (e.key === "Escape") showDevices(false); };
 $("release").onclick = () => send({ t: "release" });
 $("video").onclick = () => { showVideo = !showVideo; failed = null; store.set("pb-video", showVideo ? "on" : "off"); render(); drive(); lyrics.update(); };
 $("seek").oninput = () => { seeking = true; $("now").textContent = mmss($("seek").value); };
