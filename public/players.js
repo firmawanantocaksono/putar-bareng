@@ -30,6 +30,8 @@ class Base {
   fail(code) { if (!this.dead) this.ev.onError({ data: code }); }
   getPlayerState() { return this.state; }
   getVolume() { return this.volume; }
+  isMuted() { return false; }
+  unMute() {}
 }
 
 class AudiusPlayer extends Base {

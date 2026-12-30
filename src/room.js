@@ -21,6 +21,7 @@ const emptyState = () => ({
   cue: 0,           // naik saat perangkat utama harus lompat ke `pos`
   volume: 80,
   repeat: false,
+  silent: "",       // laporan perangkat utama: "muted" (dibisukan), "hidden" (tabnya di belakang), atau "stuck" (tidak mau mulai)
   ended: false,     // antrean sudah habis diputar
   frozen: false,    // seharusnya berputar, tetapi perangkat utama sedang tidak terhubung
   main: null,       // id rahasia perangkat utama (sumber suara)
@@ -64,7 +65,10 @@ export class Room extends DurableObject {
     const a = ws.deserializeAttachment();
     if (a?.main) {
       ws.serializeAttachment({ ...a, main: false });
-      if (this.s.playing) { this.setPlaying(false); this.s.frozen = true; }
+      // Tab lain di browser yang sama melanjutkan. Bila tidak ada, musik berhenti sampai ada yang mengambil suara.
+      const twin = this.people(ws).findLast((w) => w.deserializeAttachment().id === a.id);
+      if (twin) this.claim(twin);
+      else if (this.s.playing) { this.setPlaying(false, this.position()); this.s.frozen = true; }
       await this.commit();
     }
     this.broadcast({ t: "people", people: this.roster(ws) }, ws);
@@ -101,6 +105,7 @@ export class Room extends DurableObject {
     ws.serializeAttachment({ ...me, main: true });
     Object.assign(this.s, { main: me.id, mainName: me.name });
     this.s.cue++;
+    this.s.silent = "";
     this.setPlaying(resume, pos);
   }
 
@@ -114,6 +119,7 @@ export class Room extends DurableObject {
   position() { return this.s.playing ? this.s.pos + (Date.now() - this.s.at) / 1000 : this.s.pos; }
   setPlaying(on, pos = this.position()) {
     const online = this.online();
+    if (!on || !online) this.s.silent = "";
     Object.assign(this.s, { pos: Math.max(0, pos), at: Date.now(), playing: on && online, frozen: on && !online });
   }
   index() { return this.s.queue.findIndex((x) => x.uid === this.s.current); }
@@ -122,6 +128,7 @@ export class Room extends DurableObject {
     this.s.playId++;
     this.s.cue++;
     this.s.dur = 0;
+    if (this.s.silent !== "muted") this.s.silent = "";
     this.s.ended = false;
     this.setPlaying(!!item && playing, 0);
   }
@@ -194,7 +201,7 @@ export class Room extends DurableObject {
       case "pause":
         if (!s.playing && !s.frozen) return;
         this.setPlaying(false);
-        return this.commit(`${who} menjeda musik`);
+        return this.commit(me.main && m.away ? `Musik terjeda karena layar ${who} terkunci atau pindah aplikasi` : `${who} menjeda musik`);
       case "seek":
         if (!s.current || !Number.isFinite(m.pos) || m.pos < 0 || m.pos > 86400) return;
         s.cue++;
@@ -274,7 +281,15 @@ export class Room extends DurableObject {
       case "lyrics": case "lyricsSearch": case "lyricsPick": case "lyricsOffset": case "translate":
         return this.lyrics(ws, m).catch((e) => this.send(ws, { t: "lyricsError", for: m.t, v: m.v, text: e.message?.length < 90 && !/fetch|timeout|abort/i.test(e.message) ? e.message : "Layanan lirik tidak bisa dihubungi. Coba lagi nanti." }));
 
+      case "sound": // minta perangkat utama menyalakan suaranya
+        for (const w of this.people()) if (w.deserializeAttachment().main) this.send(w, { t: "sound" });
+        return;
+
       // ----- laporan dari perangkat utama -----
+      case "silent":
+        if (!me.main || m.playId !== s.playId || !["", "muted", "stuck", "hidden"].includes(m.why) || m.why === s.silent || (m.why && !s.playing)) return;
+        s.silent = m.why;
+        return this.commit();
       case "at": // posisi sebenarnya (iklan dan buffering membuatnya meleset)
         if (!me.main || m.playId !== s.playId || m.cue !== s.cue || !Number.isFinite(m.pos)) return;
         if (Number.isFinite(m.dur) && m.dur > 0) s.dur = m.dur;

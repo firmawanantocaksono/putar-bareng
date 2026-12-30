@@ -18,7 +18,7 @@ if (!id) { id = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toS
 let publicUrl = location.origin, host = { win: window, box: $("screen") }, slot = null, kind = "", failed = null, lead = 0, sought = 0;
 let showVideo = store.get("pb-video") !== "off";
 let S = null, ws = null, offset = 0, name = "", retry = 0, canSearch = false, lastPeople = [];
-let player = null, ready = false, loadedPlay = null, seenCue = null, seeking = false, volTouched = 0, waiting = 0, wake = null;
+let player = null, ready = false, loadedPlay = null, seenCue = null, seeking = false, volTouched = 0, wake = null;
 
 // ---------- halaman awal ----------
 if (mini) {
@@ -85,6 +85,7 @@ function receive(m) {
     S = m.state; render(); drive(); lyrics.update();
     if (m.note) toast(m.note);
   }
+  if (m.t === "sound" && S?.isMain) soundOn();
   if (m.t === "people") { lastPeople = m.people; renderPeople(); }
   lyrics.receive(m);
   if (m.t === "error") toast(m.text);
@@ -148,7 +149,9 @@ function move(uid, before) {
   }
   render();
 }
+let nudged = 0;
 function nudge(uid, dir) {
+  nudged = Date.now();
   const i = S.queue.findIndex((x) => x.uid === uid);
   if (i < 0 || !S.queue[i + dir]) return;
   move(uid, S.queue[dir < 0 ? i - 1 : i + 2]?.uid ?? null);
@@ -244,6 +247,7 @@ function render() {
   $("take").hidden = S.online; renderDevices(); $("release").hidden = !S.isMain;
   $("video").hidden = S.isMain || !c || sourceOf(c.videoId) !== "yt";
   $("video").textContent = showVideo ? "Matikan video" : "Tampilkan video";
+  renderSilent();
   const showCover = !!c && !hasPlayer();
   $("cover").hidden = !showCover;
   if (showCover && $("cover").dataset.v !== c.videoId) { $("cover").dataset.v = c.videoId; $("cover").src = thumb(c, "hqdefault"); }
@@ -286,7 +290,7 @@ function render() {
     if (was) {
       const li = [...$("queue").children].find((n) => n.dataset.uid === wasUid);
       const again = li && [...li.querySelectorAll("button")].find((b) => b.className === wasClass && !b.disabled);
-      (again || li?.querySelector(".grip"))?.focus({ preventScroll: !again });
+      (again || li?.querySelector(".grip"))?.focus({ preventScroll: Date.now() - nudged > 100 }); // hanya mengikuti lagu yang baru dipindah dengan tombol
     }
     $("empty").hidden = S.queue.length > 0;
     $("count").textContent = S.queue.length ? `${S.queue.length} lagu` : "";
@@ -327,6 +331,7 @@ async function drive() {
     const now = current();
     if (player || h !== host || !hasPlayer() || S.isMain !== main || sourceOf(now.videoId) !== src) return;
     kind = want;
+    opened = false; bornAt = Date.now(); fixAt = 0;
     slot = h.win.document.createElement("div");
     slot.className = "slot";
     const inner = slot.appendChild(h.win.document.createElement("div"));
@@ -344,7 +349,12 @@ function apply() {
   const c = current();
   if (!ready || !hasPlayer() || kind !== sourceOf(c.videoId) + S.isMain) return;
   if (!S.isMain) player.mute();
-  else if (player.getVolume() !== S.volume) player.setVolume(S.volume);
+  else {
+    // YouTube mengingat status bisu dan volume dari pemutar sebelumnya di browser ini, misalnya
+    // saat layar ini masih jadi remote. Pemutar baru di perangkat utama harus selalu bersuara.
+    if (!opened) { opened = true; player.unMute(); }
+    if (loadedPlay !== S.playId || player.getVolume() !== S.volume) player.setVolume(S.volume);
+  }
   if (loadedPlay !== S.playId) {
     loadedPlay = S.playId; seenCue = S.cue;
     const arg = { videoId: c.videoId, startSeconds: position() + (S.isMain ? 0 : lead), song: c };
@@ -354,22 +364,22 @@ function apply() {
     player.seekTo(position() + (S.isMain ? 0 : lead), true);
   }
   const st = player.getPlayerState();
-  if (S.playing && st !== 1 && st !== 3) { player.playVideo(); if (S.isMain) waiting ||= Date.now(); }
+  if (S.playing && st !== 1 && st !== 3) player.playVideo();
   if (!S.playing && (st === 1 || st === 3)) { quiet = Date.now(); player.pauseVideo(); }
-  if (!S.playing) { waiting = 0; hint(""); }
+  if (!S.playing) hint("");
 }
 let quiet = 0;
 function onStateChange(e) {
   if (!S?.isMain || loadedPlay !== S.playId) return;
   if (e.data === 1) {
-    waiting = 0; hint("");
+    hint("");
     if (!S.playing) { if (Date.now() - quiet < 1500) player.pauseVideo(); else send({ t: "play" }); }
     report(true);
   }
   // Dijeda langsung dari video di perangkat utama: beri tahu semua remote.
   if (e.data === 2 && S.playing) {
     const id = S.playId, cue = S.cue;
-    setTimeout(() => { if (S.playing && S.playId === id && S.cue === cue && player?.getPlayerState?.() === 2) send({ t: "pause" }); }, 700);
+    setTimeout(() => { if (S.playing && S.playId === id && S.cue === cue && player?.getPlayerState?.() === 2) send({ t: "pause", away: document.hidden && matchMedia("(pointer:coarse)").matches }); }, 700);
   }
   if (e.data === 0) send({ t: "ended", playId: S.playId });
 }
@@ -385,10 +395,48 @@ function report(force) {
   if (c?.title === "Video YouTube" && d?.title && d.video_id === c.videoId) send({ t: "meta", playId: S.playId, title: d.title, channel: d.author });
   if (Math.abs(pos - position()) > 0.6 || (dur > 0 && Math.abs(dur - S.dur) > 1)) send({ t: "at", playId: S.playId, cue: S.cue, pos, dur });
 }
-setInterval(() => {
-  report();
-  if (waiting && Date.now() - waiting > 3000 && S?.playing && S.isMain && player?.getPlayerState?.() !== 3) hint("Browser menahan suara. Ketuk pemutarnya untuk mulai.");
-}, 2000);
+setInterval(report, 2000);
+
+// ---------- penjaga suara ----------
+// Perangkat utama memeriksa apakah musiknya benar-benar berbunyi. Bila tidak, ia mencoba lagi sendiri,
+// lalu memberi tahu semua orang, yang bisa menekan "Nyalakan suara" dari layar mana pun.
+let opened = false, bornAt = 0, stuckAt = 0, stuckFor = null, mutedAt = 0, retried = 0, fixAt = 0;
+function guard() {
+  if (!S?.isMain || !S.playing || !current()) { stuckAt = mutedAt = 0; return; }
+  const now = Date.now(), st = ready ? player.getPlayerState() : null;
+  const song = S.playId + "/" + S.cue;
+  if (st === 1 || stuckFor !== song) { stuckAt = 0; stuckFor = song; retried = 0; }
+  if (st !== 1) {
+    stuckAt ||= now;
+    const t = now - stuckAt;
+    if (!player && t > 3000) drive();
+    // Pemutar yang tidak pernah siap, atau tetap diam setelah tombol ditekan, dibuat ulang.
+    else if ((player && !ready && now - bornAt > 15000) || (fixAt && now - fixAt > 2500)) { fixAt = 0; stopPlayer(); drive(); }
+    else if (ready && st !== 3 && t > 2000 * (retried + 1) && retried < 3) { retried++; player.playVideo(); }
+  } else fixAt = 0;
+  mutedAt = st === 1 && player.isMuted() ? mutedAt || now : 0;
+  const why = mutedAt && now - mutedAt > 1500 ? "muted" : stuckAt && document.hidden && now - stuckAt > 2500 ? "hidden" : stuckAt && now - stuckAt > 5000 ? "stuck" : "";
+  if (why !== S.silent) send({ t: "silent", why, playId: S.playId });
+}
+setInterval(guard, 1000);
+function soundOn() {
+  if (!S?.isMain) return send({ t: "sound" });
+  if (!ready) return drive();
+  opened = true;
+  player.unMute(); player.setVolume(S.volume);
+  if (S.playing && player.getPlayerState() !== 1) { fixAt = Date.now(); player.playVideo(); }
+}
+function renderSilent() {
+  const at = S.isMain ? "di perangkat ini" : `di perangkat ${S.mainName}`;
+  const text = !current() ? "" : S.frozen ? `Perangkat ${S.mainName} terputus, jadi musik berhenti. Musik lanjut begitu ia kembali, atau pilih perangkat lain.`
+    : !S.playing ? "" : S.silent === "muted" ? `Suara ${at} dibisukan.`
+    : S.silent === "hidden" ? `Lagu belum mulai karena halaman ini ${at} sedang tertutup atau di belakang. Buka tab Putar Bareng di sana.`
+    : S.silent === "stuck" ? `Lagu belum berbunyi ${at}. Browser mungkin menahan suaranya, atau internetnya lambat.` + (S.isMain ? " Kalau tombol ini tidak membantu, ketuk videonya." : "")
+    : S.volume === 0 ? "Volume sedang 0, jadi musik tidak terdengar." : "";
+  if ($("silentText").textContent !== text) $("silentText").textContent = text;
+  $("silent").hidden = !text;
+  $("sound").hidden = S.frozen || !S.silent || S.silent === "hidden";
+}
 /** Jaga video di layar lain tetap seiring dengan perangkat utama. */
 function follow() {
   if (!ready || !S || S.isMain || !player || loadedPlay !== S.playId || document.hidden) return;
@@ -411,7 +459,7 @@ function stopPlayer() {
     slot?.remove();
     player = slot = null; ready = false; loadedPlay = null;
   }
-  waiting = 0; hint("");
+  hint("");
   wake?.release?.(); wake = null;
 }
 function hint(text) { $("hint").textContent = text; $("hint").hidden = !text; }
@@ -420,7 +468,7 @@ async function keepAwake() {
   wake = {};
   try { wake = await navigator.wakeLock.request("screen"); wake.onrelease = () => { wake = null; }; } catch { wake = null; }
 }
-document.addEventListener("visibilitychange", () => { if (!document.hidden && S?.isMain) keepAwake(); });
+document.addEventListener("visibilitychange", () => { if (!document.hidden && S?.isMain) { keepAwake(); if (S.playing && ready && player.getPlayerState() !== 1) player.playVideo(); guard(); } });
 
 // Di perangkat utama posisi dibaca langsung dari pemutar supaya lirik tepat.
 const exact = () => (S?.isMain && ready && loadedPlay === S.playId && seenCue === S.cue && player.getPlayerState() === 1 ? player.getCurrentTime() : position());
@@ -432,6 +480,7 @@ $("next").onclick = () => send({ t: "next" });
 $("prev").onclick = () => send({ t: "prev" });
 $("shuffle").onclick = () => send({ t: "shuffle" });
 $("repeat").onclick = () => send({ t: "repeat", on: !S.repeat });
+$("sound").onclick = soundOn;
 $("take").onclick = () => send({ t: "use", pid: S.me });
 $("pick").onclick = () => showDevices($("devices").hidden);
 $("devices").onkeydown = (e) => { if (e.key === "Escape") showDevices(false); };

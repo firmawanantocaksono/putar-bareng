@@ -6,7 +6,7 @@ import { chromium } from "playwright";
 
 const SHOTS = new URL("./shots/", import.meta.url).pathname;
 mkdirSync(SHOTS, { recursive: true });
-const PORT = 8799, FAKE = 8798, BASE = `http://localhost:${PORT}`;
+const PORT = +process.env.PORT || 8799, FAKE = PORT - 1, BASE = `http://localhost:${PORT}`;
 const TITLES = { aaaaaaaaaa9: "Judul Baru", aaaaaaaaaa1: "Senja di Kota Tua", aaaaaaaaaa2: "Jalan Pulang (Official Music Video)", aaaaaaaaaa3: "Hujan Bulan Desember <b>Live</b>", aaaaaaaaaa4: "Rindu Setengah Mati" };
 const LRC = Array.from({ length: 20 }, (_, i) => `[00:${String(i * 5).padStart(2, "0")}.00]baris uji ${i}`).join("\n");
 const REC = { id: 7, trackName: "Senja di Kota Tua", artistName: "Kanal Contoh", duration: 100, syncedLyrics: LRC, plainLyrics: "x" };
@@ -27,22 +27,22 @@ const fake = createServer((q, r) => {
   if (!TITLES[v]) { r.writeHead(404); return r.end(); }
   r.end(JSON.stringify({ title: TITLES[v], author_name: "Kanal Contoh" }));
 }).listen(FAKE);
-const state = "/tmp/pb-state"; rmSync(state, { recursive: true, force: true });
-const dev = spawn("npx", ["wrangler", "dev", "--local", "--port", PORT, "--persist-to", state, "--var", `OEMBED_URL:http://localhost:${FAKE}/oembed`, "--var", "YOUTUBE_API_KEY:uji", "--var", `YT_API_URL:http://localhost:${FAKE}/yt`, "--var", `AUDIUS_URL:http://localhost:${FAKE}/au`, "--var", `SOUNDCLOUD_URL:http://localhost:${FAKE}/sc`, "--var", `LRCLIB_URL:http://localhost:${FAKE}/lrc`, "--var", `MYMEMORY_URL:http://localhost:${FAKE}/mm`], { detached: true, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, WRANGLER_SEND_METRICS: "false", CI: "1" } });
+const state = "/tmp/pb-state-" + PORT; rmSync(state, { recursive: true, force: true });
+const dev = spawn("npx", ["wrangler", "dev", "--local", "--port", String(PORT), "--inspector-port", String(PORT - 2), "--persist-to", state, "--var", `OEMBED_URL:http://localhost:${FAKE}/oembed`, "--var", "YOUTUBE_API_KEY:uji", "--var", `YT_API_URL:http://localhost:${FAKE}/yt`, "--var", `AUDIUS_URL:http://localhost:${FAKE}/au`, "--var", `SOUNDCLOUD_URL:http://localhost:${FAKE}/sc`, "--var", `LRCLIB_URL:http://localhost:${FAKE}/lrc`, "--var", `MYMEMORY_URL:http://localhost:${FAKE}/mm`], { detached: true, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, WRANGLER_SEND_METRICS: "false", CI: "1" } });
 let log = ""; dev.stdout.on("data", (d) => log += d); dev.stderr.on("data", (d) => log += d);
 
-const YT = `window.YT={Player:class{constructor(id,o){this.o=o;this.m=!!o.playerVars.mute;this.s=-1;this.p=0;this.d=100;this.v=100;this.calls=[];window.fakePlayer=this;const f=document.createElement('iframe');id.replaceWith(f);this.f=f;setInterval(()=>{if(this.s===1)this.p+=.1},100);setTimeout(()=>o.events.onReady({target:this}),20)}
+const YT = `window.YT={Player:class{constructor(id,o){this.o=o;this.m=!!o.playerVars.mute||localStorage.ytm==='1';this.s=-1;this.p=0;this.d=100;this.v=100;this.calls=[];window.fakePlayer=this;const f=document.createElement('iframe');id.replaceWith(f);this.f=f;setInterval(()=>{if(this.s===1)this.p+=.1},100);setTimeout(()=>o.events.onReady({target:this}),20)}
 set(s){this.s=s;setTimeout(()=>this.o.events.onStateChange({data:s}),10)}
 loadVideoById(a){this.vid=a.videoId;this.p=a.startSeconds||0;this.set(1)}cueVideoById(a){this.vid=a.videoId;this.p=a.startSeconds||0;this.set(5)}
-mute(){this.m=true}unMute(){this.m=false}isMuted(){return this.m}playVideo(){this.set(1)}pauseVideo(){this.set(2)}seekTo(p){this.p=p}setVolume(v){this.v=v}getVolume(){return this.v}getPlayerState(){return this.s}getCurrentTime(){return this.p}getDuration(){return this.d}getVideoData(){return{video_id:this.vid,title:"Judul dari pemutar",author:"Kanal"}}destroy(){this.s=-9;this.f.remove();window.fakePlayer=null}}};onYouTubeIframeAPIReady()`;
+mute(){this.m=true}unMute(){this.m=false}isMuted(){return this.m}playVideo(){this.set(window.blockPlay?-1:1)}pauseVideo(){this.set(2)}seekTo(p){this.p=p}setVolume(v){this.v=v}getVolume(){return this.v}getPlayerState(){return this.s}getCurrentTime(){return this.p}getDuration(){return this.d}getVideoData(){return{video_id:this.vid,title:"Judul dari pemutar",author:"Kanal"}}destroy(){this.s=-9;this.f.remove();window.fakePlayer=null}}};onYouTubeIframeAPIReady()`;
 
 // Audio hening 60 detik dan widget SoundCloud tiruan
 const WAV = Buffer.alloc(44 + 480000, 128); WAV.write("RIFF"); WAV.writeUInt32LE(480036, 4); WAV.write("WAVEfmt ", 8); WAV.writeUInt32LE(16, 16); WAV.writeUInt16LE(1, 20); WAV.writeUInt16LE(1, 22); WAV.writeUInt32LE(8000, 24); WAV.writeUInt32LE(8000, 28); WAV.writeUInt16LE(1, 32); WAV.writeUInt16LE(8, 34); WAV.write("data", 36); WAV.writeUInt32LE(480000, 40);
 const SC = `window.SC={Widget:Object.assign((f)=>{const h={},w=window.fakeSC={src:f.src,p:0,on:false,v:0,fire:(e,d)=>h[e]?.(d),bind:(e,g)=>{h[e]=g},getDuration:(c)=>c(90000),setVolume:(v)=>{w.v=v},seekTo:(ms)=>{w.p=ms},load:(u,o)=>{w.src=u;w.p=0;if(o.auto_play)w.play();o.callback?.()},play:()=>{w.on=true;h.play?.()},pause:()=>{w.on=false;h.pause?.()}};setInterval(()=>{if(w.on){w.p+=100;h.prog?.({currentPosition:w.p})}},100);setTimeout(()=>h.ready?.(),30);return w},{Events:{READY:"ready",PLAY:"play",PLAY_PROGRESS:"prog",PAUSE:"pause",FINISH:"end",ERROR:"err"}})}`;
 let n = 0, bad = 0, browser;
-const until = async (label, fn) => {
+const until = async (label, fn, tries = 50) => {
   n++;
-  for (let i = 0; i < 50; i++) { try { if (await fn()) return console.log("ok   " + label); } catch {} await new Promise((r) => setTimeout(r, 100)); }
+  for (let i = 0; i < tries; i++) { try { if (await fn()) return console.log("ok   " + label); } catch {} await new Promise((r) => setTimeout(r, 100)); }
   bad++; console.log("GAGAL " + label);
 };
 const errors = [];
@@ -251,6 +251,28 @@ try {
   await ani.evaluate("document.getElementById('queue').scrollTop=0"); await budi.locator("#queue .pick").last().click();
   await until("lagu yang diputar digulir agar terlihat", async () => { const s = await box(ani, "#queue"), l = await box(ani, "#queue .now"); return l.t >= s.t - 1 && l.b <= s.b + 1; });
   await budi.locator("#list").evaluate((n) => n.scrollIntoView()); await budi.screenshot({ path: SHOTS + "antrean-hp.png" });
+
+  // Suara tidak keluar
+  await ani.yt("y.mute(),1");
+  await until("bisu di perangkat utama diberitahukan ke semua", async () => (await ani.textContent("#silentText")).includes("perangkat ini dibisukan") && (await budi.textContent("#silentText")).includes("perangkat Ani dibisukan"));
+  await budi.locator("#silent").scrollIntoViewIfNeeded(); await budi.screenshot({ path: SHOTS + "bisu-hp.png" });
+  await budi.click("#sound"); await until("suara dinyalakan dari remote", async () => (await ani.yt("!y.m")) && !(await budi.isVisible("#silent")) && !(await ani.isVisible("#silent")));
+  await until("video remote tetap bisu", () => budi.yt("y.m"));
+  await ani.evaluate("blockPlay=true"); await ani.yt("y.s=-1,1");
+  await until("lagu yang tidak mau mulai diberitahukan", async () => (await budi.textContent("#silentText")).includes("belum berbunyi di perangkat Ani") && (await ani.isVisible("#sound")), 90);
+  await ani.evaluate("blockPlay=false"); await ani.click("#sound"); await until("tombol memulai lagunya lagi", async () => (await ani.yt("y.s===1&&!y.m")) && !(await budi.isVisible("#silent")));
+  await ani.evaluate("blockPlay=true;fakePlayer.old=1"); await ani.yt("y.s=-1,1"); await until("macet lagi", () => ani.isVisible("#sound"), 90); await ani.click("#sound");
+  await until("pemutar yang tetap macet dibuat ulang", () => ani.yt("!y.old")); await ani.evaluate("blockPlay=false"); await until("lalu berbunyi dengan suara", () => ani.yt("y.s===1&&!y.m"));
+  // Perilaku Chrome asli: video tidak mulai di tab yang tersembunyi.
+  await ani.evaluate("blockPlay=true;Object.defineProperty(document,'hidden',{value:true,configurable:true})"); await ani.yt("y.s=-1,1");
+  await until("tab yang tersembunyi dijelaskan ke remote", async () => (await budi.textContent("#silentText")).includes("Buka tab"));
+  await ani.evaluate("blockPlay=false;delete document.hidden;document.dispatchEvent(new Event('visibilitychange'))"); await until("mulai begitu tabnya dibuka", async () => (await ani.yt("y.s===1")) && !(await budi.isVisible("#silent")));
+  // Tombol bisu di pemutar YouTube tersimpan di browser dan terbawa ke pemutar berikutnya.
+  await ani.evaluate("localStorage.ytm='1'"); await ani.reload(); await ani.enter(); await until("bisu yang tersimpan tidak terbawa setelah dimuat ulang", () => ani.yt("y.s===1&&!y.m"));
+  const twin = await ani.context().newPage(); await twin.goto(BASE + path); await twin.fill("#name", "Ani"); await twin.click("#joinForm button");
+  await until("tab kedua mengambil suara", () => ani.yt("y.m")); await twin.close(); await until("tab pertama melanjutkan saat tab kedua ditutup", () => ani.yt("y.s===1&&!y.m"));
+  const vol = (v) => budi.evaluate(`(()=>{const s=document.getElementById('volume');s.value=${v};s.oninput()})()`);
+  await vol(0); await until("volume 0 dijelaskan", async () => (await ani.textContent("#silentText")).includes("Volume sedang 0") && !(await ani.isVisible("#sound"))); await vol(50); await until("volume kembali", async () => !(await ani.isVisible("#silent")));
 
   // Tamu iseng langsung lewat WebSocket
   const raw = new WebSocket(`ws://localhost:${PORT}/ws/${path.split("/")[2]}`); const got = [];

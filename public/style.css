@@ -94,3 +94,4 @@ body.pip{display:flex;flex-direction:column;height:100vh;overflow:hidden;padding
 #queue{flex:1 1 0!important;min-height:120px;overflow-y:auto;overscroll-behavior:contain;scrollbar-color:var(--line) transparent}#queue:empty{display:none}#queue :focus-visible{outline-offset:-3px}
 #results{max-height:220px;overflow-y:auto}
 @media(max-width:800px){#list{height:auto;min-height:0}#queue{flex:none!important;max-height:min(60vh,480px);overscroll-behavior:auto}#results{max-height:320px}}
+#silent{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin-top:12px;padding:10px 14px;border-radius:10px;background:#ffd9c7;color:var(--on);font-weight:500}#silent span{flex:1 1 200px}#silent button{background:var(--on);color:var(--ink)}
