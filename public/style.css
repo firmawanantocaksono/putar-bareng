@@ -10,7 +10,7 @@ button{min-height:44px;padding:0 16px;border:0;border-radius:22px;background:var
 button:hover{filter:brightness(1.15)}button:disabled{opacity:.45;cursor:default}
 .primary{background:var(--hot);color:var(--on);font-weight:700}
 :focus-visible{outline:3px solid #ffd9c7;outline-offset:2px}
-input:not([type=range]){width:100%;height:48px;padding:0 16px;border:1px solid var(--line);border-radius:12px;background:var(--bg)}
+input:not([type=range],[type=checkbox]){width:100%;height:48px;padding:0 16px;border:1px solid var(--line);border-radius:12px;background:var(--bg)}
 input::placeholder{color:#b08a92}
 input[type=range]{accent-color:var(--hot);width:100%;height:44px;margin:0}
 .gate{min-height:100dvh;max-width:480px;margin:auto;padding:24px;display:flex;flex-direction:column;justify-content:center;gap:12px}
@@ -95,3 +95,9 @@ body.pip{display:flex;flex-direction:column;height:100vh;overflow:hidden;padding
 #results{max-height:220px;overflow-y:auto}
 @media(max-width:800px){#list{height:auto;min-height:0}#queue{flex:none!important;max-height:min(60vh,480px);overscroll-behavior:auto}#results{max-height:320px}}
 #silent{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin-top:12px;padding:10px 14px;border-radius:10px;background:#ffd9c7;color:var(--on);font-weight:500}#silent span{flex:1 1 200px}#silent button{background:var(--on);color:var(--ink)}
+.check{display:flex;align-items:center;gap:10px;min-height:44px;cursor:pointer}.check input{width:20px;height:20px;margin:0;accent-color:var(--hot);flex:none}
+#home .gate{max-width:560px}#home section,#home form{display:flex;flex-direction:column;gap:10px;margin-top:20px}#home form{background:var(--panel);border-radius:16px;padding:20px}#home form .primary{margin-top:0}
+#homeMsg{color:#ffc3ae!important}#rooms{list-style:none;margin:0;padding:0;display:grid;gap:8px}#rooms:empty{display:none}
+#rooms .dev{display:flex;align-items:center;gap:12px;min-height:64px;background:var(--panel)}#rooms .dev>span:first-child{flex:1}#rooms small{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}.go{flex:none;background:var(--hot);color:var(--on);font-weight:700;border-radius:18px;padding:6px 14px}
+#roombar{display:flex;flex-wrap:wrap;align-items:center;gap:0 20px;max-width:1400px;margin:auto;padding:0 24px}#roombar h1{flex:1 1 240px;font-size:22px;line-height:1.2;margin:8px 0;overflow-wrap:anywhere}#roombar .check,#roombar a{font-size:14px;color:var(--soft)}#roombar a{padding:10px 0}
+@media(max-width:800px){#roombar{padding:0 16px}#roombar h1{flex-basis:100%;margin:4px 0 0}}

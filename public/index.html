@@ -16,9 +16,23 @@
   <div class="gate">
     <img src="/icon.svg" alt="" width="72" height="72">
     <h1>Satu speaker, semua orang jadi DJ</h1>
-    <p>Buat ruang, bagikan link-nya, lalu semua orang bisa menambah lagu dari YouTube, memutar, dan menjeda.</p>
-    <button class="primary" id="create">Buat ruang musik</button>
-    <a id="last" hidden></a>
+    <p>Masuk ke ruang yang sedang aktif atau buat ruang baru. Semua orang di dalamnya bisa menambah lagu, memutar, dan menjeda.</p>
+    <label for="myName">Nama kamu</label>
+    <input id="myName" maxlength="24" autocomplete="nickname" placeholder="Misalnya Budi">
+    <p id="homeMsg" role="alert" hidden></p>
+    <section aria-labelledby="roomsHead">
+      <h2 id="roomsHead">Ruang yang sedang aktif</h2>
+      <ul id="rooms"></ul>
+      <p id="noRooms" role="status">Memuat daftar ruang…</p>
+      <a id="last" hidden></a>
+    </section>
+    <form id="newRoom">
+      <h2>Buat ruang baru</h2>
+      <label for="roomName">Nama ruang</label>
+      <input id="roomName" maxlength="40" autocomplete="off" placeholder="Misalnya Musik Kantor">
+      <label class="check"><input type="checkbox" id="roomListed" checked> Tampilkan di daftar ruang</label>
+      <button class="primary" id="create">Buat dan masuk</button>
+    </form>
   </div>
 </main>
 
@@ -40,6 +54,12 @@
     <button id="share" class="primary">Bagikan link</button>
   </header>
   <p id="offline" role="status" hidden>Koneksi terputus. Menyambung lagi…</p>
+
+  <div id="roombar">
+    <h1 id="roomTitle"></h1>
+    <label class="check"><input type="checkbox" id="listed"> Tampil di daftar ruang</label>
+    <a href="/">Ruang lain</a>
+  </div>
 
   <div class="cols">
     <section id="stage" aria-label="Sedang diputar">
@@ -90,7 +110,7 @@
         <a id="ytlink" href="https://www.youtube.com" target="_blank" rel="noopener">Cari di situs YouTube, lalu tempel link-nya di sini</a>
       </form>
       <div id="results" hidden></div>
-      <div class="qhead"><h2>Antrean</h2><span id="count"></span><button id="shuffle">Acak</button><button id="repeat" aria-pressed="false">Ulangi</button></div>
+      <div class="qhead"><h2>Antrean</h2><span id="count"></span><button id="shuffle" aria-pressed="false">Acak</button><button id="repeat" aria-pressed="false">Ulangi</button></div>
       <ol id="queue" tabindex="0" aria-label="Daftar lagu"></ol>
       <p id="empty">Antrean masih kosong. Tambahkan lagu pertama di atas.</p>
     </section>

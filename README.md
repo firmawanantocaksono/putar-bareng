@@ -33,6 +33,14 @@ Tanpa ini, lagu ditambahkan dengan menempel link YouTube. Untuk mencari dari dal
 
 Kuota bawaan Google adalah 100 pencarian per hari. Pencarian yang sama disimpan sehari.
 
+## Ruang
+
+Halaman depan menampilkan ruang yang sedang dipakai, dan orang bisa langsung masuk dari sana. Ruang yang kosong hilang dari
+daftar, tetapi antreannya tersimpan 30 hari dan bisa dibuka lagi lewat link-nya. Hapus centang "Tampil di daftar ruang" bila
+ruang hanya boleh dibuka oleh orang yang punya link.
+
+Mode Acak mengacak urutan putar dan berlaku untuk semua orang. Saat dimatikan, urutan asli kembali.
+
 ## Perangkat yang membunyikan musik
 
 Orang pertama yang masuk menjadi perangkat utama. Setelah itu siapa pun di ruang bisa menekan "Pilih perangkat" dan memindahkan

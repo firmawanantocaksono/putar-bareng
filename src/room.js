@@ -10,7 +10,26 @@ const IDLE_DAYS = 30;
 const clean = (s, n) => String(s ?? "").replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, n);
 const uid = () => crypto.randomUUID().slice(0, 8);
 
+const ALIVE = 150e3; // tab di belakang mengirim ping paling jarang sekali semenit
+
+/** Urutan acak yang selalu berbeda dari urutan semula. */
+export function mix(list) {
+  const out = [...list];
+  for (let tries = 0; tries < 20; tries++) {
+    for (let i = out.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [out[i], out[j]] = [out[j], out[i]];
+    }
+    if (out.length < 2 || out.some((x, i) => x !== list[i])) break;
+  }
+  return out;
+}
+
 const emptyState = () => ({
+  code: "",         // kode ruang di alamatnya
+  name: "",         // nama ruang
+  listed: true,     // tampil di daftar ruang di halaman depan
+  shuffle: false,   // mode acak; setiap lagu menyimpan urutan aslinya di `n`
   queue: [],        // { uid, videoId, title, channel, by }
   current: null,    // uid lagu yang sedang aktif
   playId: 0,        // naik setiap kali sebuah lagu (di)mulai dari awal
@@ -43,7 +62,8 @@ export class Room extends DurableObject {
   }
 
   // ---------- koneksi ----------
-  async fetch() {
+  async fetch(req) {
+    this.s.code ||= new URL(req.url).pathname.split("/").pop();
     if (this.ctx.getWebSockets().length >= MAX_PEOPLE) return new Response("Ruang penuh", { status: 503 });
     const [client, server] = Object.values(new WebSocketPair());
     this.ctx.acceptWebSocket(server);
@@ -56,6 +76,7 @@ export class Room extends DurableObject {
     if (this.people().length) return this.ctx.storage.setAlarm(Date.now() + IDLE_DAYS * 864e5);
     await this.ctx.storage.deleteAll();
     this.s = emptyState();
+    this.told = undefined;
   }
 
   async webSocketClose(ws) { await this.left(ws); }
@@ -72,6 +93,23 @@ export class Room extends DurableObject {
       await this.commit();
     }
     this.broadcast({ t: "people", people: this.roster(ws) }, ws);
+    this.report(ws);
+  }
+
+  // ---------- daftar ruang ----------
+  /** Keterangan untuk daftar ruang, atau null bila ruang ini kosong atau disembunyikan. */
+  summary(except) {
+    const s = this.s, now = Date.now(), ids = new Set();
+    for (const w of this.people(except)) { const a = w.deserializeAttachment(); if (now - (a.seen || 0) < ALIVE) ids.add(a.id); }
+    if (!ids.size || !s.listed || !s.code) return null;
+    return { name: s.name, people: ids.size, title: s.queue[this.index()]?.title || "", playing: s.playing };
+  }
+  report(except) {
+    if (!this.s.code) return;
+    const info = this.summary(except), key = JSON.stringify(info);
+    if (key === this.told) return;
+    this.told = key;
+    this.ctx.waitUntil(this.env.LOBBY.get(this.env.LOBBY.idFromName("lobby")).report(this.s.code, info).catch(() => { this.told = undefined; }));
   }
 
   people(except) {
@@ -136,6 +174,14 @@ export class Room extends DurableObject {
   step(dir) {
     const { queue, repeat } = this.s;
     let i = this.index() + dir;
+    if (this.s.shuffle && repeat && i >= queue.length && queue.length > 1) {
+      // Putaran baru diacak lagi, tanpa memulai dari lagu yang baru saja selesai.
+      const next = mix(queue);
+      if (next[0].uid === this.s.current) next.push(next.shift());
+      this.s.queue = next;
+      this.start(next[0]);
+      return true;
+    }
     if (repeat && queue.length) i = (i + queue.length) % queue.length;
     if (!queue[i]) return false;
     this.start(queue[i]);
@@ -149,6 +195,7 @@ export class Room extends DurableObject {
     await this.save();
     const online = this.online();
     for (const w of this.people()) this.send(w, { t: "state", state: this.view(w, online), now: Date.now(), note });
+    this.report();
   }
 
   allow(ws) {
@@ -171,6 +218,7 @@ export class Room extends DurableObject {
     if (!this.allow(ws)) return this.send(ws, { t: "error", text: "Terlalu cepat. Tunggu sebentar." });
 
     const me = ws.deserializeAttachment();
+    if (m.t === "ping" && me?.id) ws.serializeAttachment({ ...me, seen: Date.now() });
     if (m.t === "ping") return this.send(ws, { t: "pong", c: m.c, now: Date.now() });
 
     if (m.t === "hello") {
@@ -178,7 +226,10 @@ export class Room extends DurableObject {
       if (!id) return;
       // `pid` adalah tanda perangkat yang boleh dilihat orang lain. Tab lain di browser yang sama memakai pid yang sama.
       const twin = this.people(ws).map((w) => w.deserializeAttachment()).find((a) => a.id === id);
-      ws.serializeAttachment({ id, pid: twin?.pid || uid(), name: clean(m.name, 24) || "Tamu", device: clean(m.device, 40), main: false });
+      ws.serializeAttachment({ id, pid: twin?.pid || uid(), name: clean(m.name, 24) || "Tamu", device: clean(m.device, 40), main: false, seen: Date.now() });
+      const fresh = !this.s.main; // ruang baru: nama dan pilihannya datang dari pembuatnya
+      if (fresh) this.s.listed = m.room?.listed !== false;
+      this.s.name ||= (fresh && clean(m.room?.name, 40)) || `Ruang ${this.s.mainName || clean(m.name, 24) || "Tamu"}`;
       // Orang pertama di ruang menjadi perangkat utama; ia tetap utama saat kembali.
       if (!this.s.main || this.s.main === id) this.claim(ws);
       await this.commit();
@@ -245,18 +296,25 @@ export class Room extends DurableObject {
         return this.commit(`${who} memindahkan ${item.title}`);
       }
       case "shuffle": {
-        const from = this.index() + 1;
-        const rest = s.queue.splice(from);
-        for (let i = rest.length - 1; i > 0; i--) {
-          const j = Math.floor(Math.random() * (i + 1));
-          [rest[i], rest[j]] = [rest[j], rest[i]];
+        if (!!m.on === s.shuffle) return;
+        s.shuffle = !!m.on;
+        if (s.shuffle) {
+          // Lagu yang aktif tetap, semua lagu lain (juga yang sudah lewat) diacak sesudahnya.
+          s.queue.forEach((x, i) => { x.n = i; });
+          const now = s.queue.filter((x) => x.uid === s.current);
+          s.queue = [...now, ...mix(s.queue.filter((x) => x.uid !== s.current))];
+        } else {
+          s.queue.sort((a, b) => a.n - b.n);
+          for (const x of s.queue) delete x.n;
         }
-        s.queue.push(...rest);
-        return this.commit(`${who} mengacak antrean`);
+        return this.commit(s.shuffle ? `${who} menyalakan mode acak` : `${who} mematikan mode acak`);
       }
       case "repeat":
         s.repeat = !!m.on;
         return this.commit(s.repeat ? "Antrean diulang terus" : "Ulangi dimatikan");
+      case "listed":
+        s.listed = !!m.on;
+        return this.commit(s.listed ? "Ruang ini tampil di daftar ruang" : "Ruang ini disembunyikan dari daftar ruang");
       case "volume":
         if (!Number.isFinite(m.v)) return;
         s.volume = Math.round(Math.min(100, Math.max(0, m.v)));
@@ -391,7 +449,15 @@ export class Room extends DurableObject {
     const items = found.slice(0, room).map((v) => ({ uid: uid(), ...v, by: who }));
     // Antrean yang sudah habis (berhenti di lagu terakhir) langsung lanjut ke lagu baru.
     const idle = !s.current || s.ended;
-    s.queue.push(...items);
+    if (s.shuffle) {
+      // Lagu baru masuk di tempat acak di antara lagu yang belum diputar.
+      let n = Math.max(-1, ...s.queue.map((x) => x.n)) + 1;
+      const from = this.index() + 1;
+      items.forEach((x, i) => {
+        x.n = n++;
+        s.queue.splice(idle && !i ? from : from + (idle ? 1 : 0) + Math.floor(Math.random() * (s.queue.length - from + (idle ? 0 : 1))), 0, x);
+      });
+    } else s.queue.push(...items);
     if (idle) this.start(items[0]);
     this.send(ws, { t: "added", ok: true });
     return this.commit(items.length > 1 ? `${who} menambahkan ${items.length} lagu` : `${who} menambahkan ${items[0].title}`);

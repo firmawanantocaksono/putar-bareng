@@ -10,43 +10,81 @@ const NEXT = "M4 6h10v2H4zM4 11h10v2H4zM4 16h6v2H4zM16 12v8l6-4z", BIN = "M6.400
 const mini = location.pathname === "/mini";
 if (mini) { document.body.className = "mini"; if (window.top === window) location.replace("/"); }
 const GRIP = "M9 4h2v2H9zM13 4h2v2h-2zM9 9h2v2H9zM13 9h2v2h-2zM9 14h2v2H9zM13 14h2v2h-2zM9 19h2v2H9zM13 19h2v2h-2z", UP = "M12 5l7 7-1.400 1.400L13 8.800V19h-2V8.800l-4.600 4.600L5 12z", DOWN = "M12 19l-7-7 1.400-1.400L11 15.200V5h2v10.200l4.600-4.600L19 12z";
-const room = location.pathname.match(/^\/r\/([a-z0-9]{6,24})\/?$/)?.[1];
+let room = location.pathname.match(/^\/r\/([a-z0-9]{6,24})\/?$/)?.[1];
 
 let id = store.get("pb-id");
 if (!id) { id = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join(""); store.set("pb-id", id); }
 
 let publicUrl = location.origin, host = { win: window, box: $("screen") }, slot = null, kind = "", failed = null, lead = 0, sought = 0;
 let showVideo = store.get("pb-video") !== "off";
-let S = null, ws = null, offset = 0, name = "", retry = 0, canSearch = false, lastPeople = [];
+let S = null, ws = null, offset = 0, name = "", newRoom, retry = 0, canSearch = false, lastPeople = [];
 let player = null, ready = false, loadedPlay = null, seenCue = null, seeking = false, volTouched = 0, wake = null;
 
 // ---------- halaman awal ----------
 if (mini) {
   // tidak ada yang ditampilkan; pemutar dipasang oleh halaman utama
-} else if (!room) {
-  $("home").hidden = false;
-  $("create").onclick = () => {
-    const abc = "abcdefghijkmnpqrstuvwxyz23456789";
-    location.href = "/r/" + [...crypto.getRandomValues(new Uint8Array(12))].map((b) => abc[b % abc.length]).join("");
-  };
-  const last = store.get("pb-last");
-  if (last && /^[a-z0-9]{6,24}$/.test(last)) { $("last").href = "/r/" + last; $("last").textContent = "Kembali ke ruang terakhir"; $("last").hidden = false; }
-} else {
+} else if (!room) home();
+else {
   $("join").hidden = false;
   $("name").value = store.get("pb-name") || "";
   // Klik "Masuk" juga memberi browser izin untuk membunyikan suara.
-  $("joinForm").onsubmit = (e) => {
-    e.preventDefault();
-    name = $("name").value.trim();
-    if (!name) return;
-    store.set("pb-name", name); store.set("pb-last", room);
-    $("join").hidden = true; $("app").hidden = false;
-    connect();
-  };
+  $("joinForm").onsubmit = (e) => { e.preventDefault(); if ($("name").value.trim()) enter(room, $("name").value.trim()); };
+}
+addEventListener("popstate", () => location.reload());
+
+/** Masuk tanpa memuat ulang halaman, supaya klik di daftar ruang sekaligus menjadi izin membunyikan suara. */
+function enter(code, who, info) {
+  room = code; name = who; newRoom = info;
+  store.set("pb-name", name); store.set("pb-last", room);
+  if (location.pathname !== "/r/" + room) history.pushState(null, "", "/r/" + room);
+  $("home").hidden = $("join").hidden = true; $("app").hidden = false;
+  scrollTo(0, 0);
+  connect();
   fetch("/api/config").then((r) => r.json()).then((c) => {
     canSearch = c.search; publicUrl = c.publicUrl || publicUrl;
     $("ytlink").hidden = canSearch;
   }).catch(() => {});
+}
+
+function home() {
+  $("home").hidden = false;
+  $("myName").value = store.get("pb-name") || "";
+  const go = (code, info) => {
+    const who = $("myName").value.trim();
+    if (who) return enter(code, who, info);
+    $("homeMsg").textContent = "Isi nama kamu dulu, supaya orang lain tahu siapa yang masuk."; $("homeMsg").hidden = false;
+    $("myName").focus();
+  };
+  $("myName").oninput = () => { $("homeMsg").hidden = true; };
+  $("newRoom").onsubmit = (e) => {
+    e.preventDefault();
+    const abc = "abcdefghijkmnpqrstuvwxyz23456789";
+    go([...crypto.getRandomValues(new Uint8Array(12))].map((b) => abc[b % abc.length]).join(""), { name: $("roomName").value.trim(), listed: $("roomListed").checked });
+  };
+  const last = store.get("pb-last");
+  if (last && /^[a-z0-9]{6,24}$/.test(last)) { $("last").href = "/r/" + last; $("last").textContent = "Kembali ke ruang terakhir"; $("last").hidden = false; }
+  let shown = "";
+  const load = async () => {
+    if (room || document.hidden) return;
+    let rooms;
+    try { rooms = (await (await fetch("/api/rooms")).json()).rooms; } catch {}
+    if (!rooms) { if (!shown) $("noRooms").textContent = "Daftar ruang belum bisa dimuat. Mencoba lagi."; return; }
+    const key = JSON.stringify(rooms);
+    if (key === shown) return;
+    shown = key;
+    const had = $("rooms").contains(document.activeElement) && document.activeElement.dataset.code;
+    $("rooms").replaceChildren(...rooms.map((r) => {
+      const b = el("button", { type: "button", className: "dev", onclick: () => go(r.code) },
+        el("span", {}, el("b", { textContent: r.name }), el("small", { textContent: `${r.people} orang` + (r.title ? `, ${r.playing ? "memutar" : "dijeda:"} ${r.title}` : ", belum ada lagu") })), el("span", { className: "go", textContent: "Masuk" }));
+      b.dataset.code = r.code;
+      return el("li", {}, b);
+    }));
+    if (had) [...$("rooms").querySelectorAll("button")].find((b) => b.dataset.code === had)?.focus();
+    $("noRooms").textContent = "Belum ada ruang yang aktif. Buat yang pertama di bawah.";
+    $("noRooms").hidden = rooms.length > 0;
+  };
+  load(); setInterval(load, 4000);
+  document.addEventListener("visibilitychange", load);
 }
 
 /** Misalnya "iPhone, Safari", supaya perangkat dengan nama orang yang sama bisa dibedakan. */
@@ -61,7 +99,7 @@ function deviceName() {
 function connect() {
   ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws/${room}`);
   const mine = ws;
-  ws.onopen = () => { retry = 0; $("offline").hidden = true; send({ t: "hello", id, name, device: deviceName() }); };
+  ws.onopen = () => { retry = 0; $("offline").hidden = true; send({ t: "hello", id, name, device: deviceName(), room: newRoom }); };
   ws.onmessage = (e) => { if (mine === ws) receive(JSON.parse(e.data)); };
   ws.onclose = () => {
     if (mine !== ws) return;
@@ -97,7 +135,7 @@ function receive(m) {
 }
 
 // ---------- tampilan ----------
-const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
+function el(tag, props = {}, ...kids) { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; }
 const svg = (d) => { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"); s.setAttribute("viewBox", "0 0 24 24"); const p = document.createElementNS(s.namespaceURI, "path"); p.setAttribute("d", d); s.append(p); return s; };
 const iconBtn = (d, label, onclick) => { const b = el("button", { type: "button", className: "icon", title: label, onclick }, svg(d)); b.setAttribute("aria-label", label); return b; };
 const thumb = (x, size = "mqdefault") => (sourceOf(x.videoId) === "yt" ? `https://i.ytimg.com/vi/${x.videoId}/${size}.jpg` : x.art || "/icon.svg");
@@ -241,6 +279,8 @@ function render() {
   $("play").setAttribute("aria-label", on ? "Jeda" : "Putar");
   for (const b of ["play", "next", "prev", "seek"]) $(b).disabled = !S.queue.length;
   $("repeat").setAttribute("aria-pressed", S.repeat);
+  if ($("shuffle").getAttribute("aria-pressed") !== String(S.shuffle)) { $("shuffle").setAttribute("aria-pressed", S.shuffle); shownSong = null; }
+  $("roomTitle").textContent = S.name; $("listed").checked = S.listed;
   if (Date.now() - volTouched > 1500) $("volume").value = S.volume;
 
   $("where").textContent = S.isMain ? "Musik terdengar di perangkat ini." + (/^[\d.]+$/.test(location.hostname) ? ` YouTube menolak sebagian lagu di alamat ini. Kalau ini komputer yang menjalankan aplikasinya, pakai http://localhost:${location.port}.` : "") : S.online ? `Musik terdengar di perangkat ${S.mainName}. Kamu jadi remote.` : "Belum ada perangkat yang membunyikan musik.";
@@ -294,7 +334,6 @@ function render() {
     }
     $("empty").hidden = S.queue.length > 0;
     $("count").textContent = S.queue.length ? `${S.queue.length} lagu` : "";
-    $("shuffle").disabled = S.queue.length < 3;
   }
   tick();
 }
@@ -478,7 +517,8 @@ const lyrics = initLyrics({ $, el, store, send, toast, mmss, current, state: () 
 $("play").onclick = () => send({ t: S.playing || S.frozen ? "pause" : "play" });
 $("next").onclick = () => send({ t: "next" });
 $("prev").onclick = () => send({ t: "prev" });
-$("shuffle").onclick = () => send({ t: "shuffle" });
+$("shuffle").onclick = () => send({ t: "shuffle", on: !S.shuffle });
+$("listed").onchange = () => send({ t: "listed", on: $("listed").checked });
 $("repeat").onclick = () => send({ t: "repeat", on: !S.repeat });
 $("sound").onclick = soundOn;
 $("take").onclick = () => send({ t: "use", pid: S.me });

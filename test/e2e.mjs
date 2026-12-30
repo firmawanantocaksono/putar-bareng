@@ -7,7 +7,7 @@ import { chromium } from "playwright";
 const SHOTS = new URL("./shots/", import.meta.url).pathname;
 mkdirSync(SHOTS, { recursive: true });
 const PORT = +process.env.PORT || 8799, FAKE = PORT - 1, BASE = `http://localhost:${PORT}`;
-const TITLES = { aaaaaaaaaa9: "Judul Baru", aaaaaaaaaa1: "Senja di Kota Tua", aaaaaaaaaa2: "Jalan Pulang (Official Music Video)", aaaaaaaaaa3: "Hujan Bulan Desember <b>Live</b>", aaaaaaaaaa4: "Rindu Setengah Mati" };
+const TITLES = { aaaaaaaaab1: "Pagi Cerah", aaaaaaaaaa9: "Judul Baru", aaaaaaaaaa1: "Senja di Kota Tua", aaaaaaaaaa2: "Jalan Pulang (Official Music Video)", aaaaaaaaaa3: "Hujan Bulan Desember <b>Live</b>", aaaaaaaaaa4: "Rindu Setengah Mati" };
 const LRC = Array.from({ length: 20 }, (_, i) => `[00:${String(i * 5).padStart(2, "0")}.00]baris uji ${i}`).join("\n");
 const REC = { id: 7, trackName: "Senja di Kota Tua", artistName: "Kanal Contoh", duration: 100, syncedLyrics: LRC, plainLyrics: "x" };
 let lrcHits = 0, trHits = 0;
@@ -67,13 +67,15 @@ try {
   browser = await chromium.launch({ executablePath: process.env.CHROME || undefined });
   const ani = await person("Ani", "/", { viewport: { width: 1280, height: 800 } });
   await ani.screenshot({ path: SHOTS + "home.png" });
-  await ani.click("#create"); await ani.waitForURL(/\/r\//);
+  await until("daftar ruang kosong dijelaskan", async () => (await ani.textContent("#noRooms")).includes("Belum ada ruang"));
+  await ani.fill("#roomName", "Musik <b>Kantor</b>"); await ani.click("#create"); await until("nama diminta sebelum masuk", async () => (await ani.isVisible("#homeMsg")) && !(await ani.isVisible("#app")));
+  await ani.fill("#myName", "Ani"); await ani.click("#create"); await ani.waitForURL(/\/r\//);
   const path = new URL(ani.url()).pathname;
   // Skrip kedua YouTube gagal dimuat sekali: berjalan bersamaan dengan uji lain karena menunggu batas waktu.
   const dodi = await person("Dodi", "/r/ruangmacet22"); let asked = 0;
   await dodi.route("https://www.youtube.com/iframe_api", (r) => r.fulfill({ contentType: "text/javascript", body: asked++ ? "if(window.YT)throw Error('YT lama masih ada');" + YT : "window.YT={loading:1,loaded:0}" }));
   await dodi.enter(); await dodi.add("https://youtu.be/aaaaaaaaaa2");
-  await ani.enter();
+  await until("ruang baru memakai namanya", async () => (await ani.textContent("#roomTitle")) === "Musik <b>Kantor</b>");
   await until("pembuat ruang menjadi perangkat utama", async () => (await ani.textContent("#where")).includes("di perangkat ini"));
   const budi = await person("Budi", path, { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }); await budi.enter();
   await until("tamu menjadi remote", async () => (await budi.textContent("#where")).includes("Ani") && !(await budi.isVisible("#take")));
@@ -255,6 +257,37 @@ try {
   await ani.evaluate("document.getElementById('queue').scrollTop=0"); await budi.locator("#queue .pick").last().click();
   await until("lagu yang diputar digulir agar terlihat", async () => { const s = await box(ani, "#queue"), l = await box(ani, "#queue .now"); return l.t >= s.t - 1 && l.b <= s.b + 1; });
   await budi.locator("#list").evaluate((n) => n.scrollIntoView()); await budi.screenshot({ path: SHOTS + "antrean-hp.png" });
+
+  // Mode acak
+  await ani.evaluate("scrollTo(0,0)"); const plain = await order(ani), first = plain.split(",")[0]; await ani.locator("#queue .pick").first().click();
+  await budi.click("#shuffle"); await until("mode acak mengubah urutan putar di semua layar", async () => { const o = await order(ani); return o !== plain && o === (await order(budi)) && o.split(",").sort().join() === plain.split(",").sort().join(); });
+  const mixed = (await order(ani)).split(",");
+  await until("lagu yang diputar tetap, dan tombol Acak menyala", async () => mixed[0] === first && (await ani.getAttribute("#shuffle", "aria-pressed")) === "true" && (await ani.yt("y.s===1")));
+  await ani.click("#next"); await until("lagu berikutnya mengikuti urutan acak", async () => (await budi.evaluate("document.querySelector('#queue .now').dataset.uid")) === mixed[1]);
+  await budi.add("https://youtu.be/aaaaaaaaab1"); await until("lagu baru masuk setelah lagu yang diputar", async () => { const o = (await order(ani)).split(","); return o.length === mixed.length + 1 && o.slice(0, 2).join() === mixed.slice(0, 2).join(); });
+  const extra = (await order(ani)).split(",").find((x) => !mixed.includes(x));
+  await budi.click("#shuffle"); await until("urutan asli kembali saat acak dimatikan", () => same(plain + "," + extra));
+  await budi.click("#shuffle"); await budi.click("#repeat"); await until("acak dan ulangi menyala", async () => (await ani.getAttribute("#repeat", "aria-pressed")) === "true" && (await ani.getAttribute("#shuffle", "aria-pressed")) === "true");
+  await ani.locator("#queue .pick").last().click(); const round = await order(ani), lastUid = round.split(",").at(-1); await until("lagu terakhir aktif", async () => (await ani.evaluate("document.querySelector('#queue .now').dataset.uid")) === lastUid);
+  await ani.click("#next"); await until("putaran berikutnya diacak lagi", async () => { const o = await order(ani); return o !== round && o.split(",")[0] !== lastUid && (await ani.evaluate("document.querySelector('#queue .now').dataset.uid")) === o.split(",")[0]; });
+  await budi.click("#repeat"); await budi.click("#shuffle"); await until("acak mati lagi", () => same(plain + "," + extra));
+  await ani.locator("#queue .pick").first().click(); await until("kembali ke lagu pertama", () => ani.yt("y.s===1"));
+
+  // Daftar ruang
+  const eka = await person("Eka", "/", { viewport: { width: 390, height: 844 } });
+  const row = eka.locator("#rooms .dev", { hasText: "Musik <b>Kantor</b>" });
+  await until("ruang aktif tampil dengan isinya", async () => /2 orang, memutar /.test(await row.textContent()));
+  await eka.screenshot({ path: SHOTS + "daftar-ruang.png", fullPage: true });
+  await budi.uncheck("#listed"); await until("ruang bisa disembunyikan dari daftar", async () => (await row.count()) === 0, 90);
+  await budi.check("#listed"); await until("dan ditampilkan lagi", async () => (await row.count()) === 1, 90);
+  await eka.fill("#myName", "Eka"); await row.click(); await until("sekali klik langsung masuk ruang", async () => new URL(eka.url()).pathname === path && (await eka.textContent("#roomTitle")).includes("Kantor") && (await order(eka)) === (await order(ani)));
+  await ani.screenshot({ path: SHOTS + "ruang.png" });
+  await eka.goBack(); await until("tombol kembali membuka daftar ruang", async () => (await row.count()) === 1);
+  await eka.uncheck("#roomListed"); await eka.fill("#roomName", "Rahasia"); await eka.click("#create"); await until("ruang tersembunyi dibuat", async () => (await eka.textContent("#roomTitle")) === "Rahasia" && !(await eka.isChecked("#listed")));
+  const rooms = async () => (await (await fetch(BASE + "/api/rooms")).json()).rooms.map((r) => r.name);
+  await until("ruang tersembunyi tidak ada di daftar", async () => { const r = await rooms(); return r.length > 0 && !r.includes("Rahasia"); });
+  await eka.check("#listed"); await until("muncul setelah ditampilkan", async () => (await rooms()).includes("Rahasia"));
+  await eka.context().close(); await until("ruang yang ditinggalkan hilang dari daftar", async () => !(await rooms()).includes("Rahasia"));
 
   // Suara tidak keluar
   await ani.yt("y.mute(),1");

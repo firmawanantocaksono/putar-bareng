@@ -1,6 +1,7 @@
 import { search } from "./youtube.js";
 import { searchAudius } from "./sources.js";
 export { Room } from "./room.js";
+export { Lobby } from "./lobby.js";
 
 const json = (body, status = 200, headers = {}) => Response.json(body, { status, headers });
 
@@ -17,6 +18,8 @@ export default {
     }
 
     if (url.pathname === "/api/config") return json({ search: !!env.YOUTUBE_API_KEY, publicUrl: env.PUBLIC_URL || null });
+
+    if (url.pathname === "/api/rooms") return json({ rooms: await env.LOBBY.get(env.LOBBY.idFromName("lobby")).list() }, 200, { "Cache-Control": "no-store" });
 
     if (url.pathname === "/api/search") {
       const audius = url.searchParams.get("src") === "au";
