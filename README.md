@@ -41,6 +41,13 @@ ruang hanya boleh dibuka oleh orang yang punya link.
 
 Mode Acak mengacak urutan putar dan berlaku untuk semua orang. Saat dimatikan, urutan asli kembali.
 
+## Mikrofon
+
+Tombol "Mikrofon" menjadikan HP atau komputer sebagai mikrofon, dengan atau tanpa karaoke. Perangkat keluarannya dipilih
+sendiri, terpisah dari perangkat musik. Suaranya dikirim langsung antarperangkat lewat WebRTC, jadi perangkat yang saling
+tersambung bisa mengetahui alamat IP satu sama lain. Browser hanya mengizinkan mikrofon lewat https atau localhost. Tanpa
+server TURN, sambungan antarjaringan yang ketat bisa gagal; di Wi-Fi yang sama biasanya selalu bisa.
+
 ## Karaoke
 
 Tombol "Karaoke" berlaku untuk satu ruang. Suara video YouTube tidak bisa diolah dari aplikasi lain, jadi untuk lagu YouTube

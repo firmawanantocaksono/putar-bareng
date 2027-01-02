@@ -74,9 +74,24 @@
         <button id="pick" aria-expanded="false" aria-controls="devices">Pilih perangkat</button>
         <button id="release" hidden>Lepas suara</button>
         <button id="karaoke" aria-pressed="false">Karaoke</button>
+        <button id="mic" aria-pressed="false" aria-expanded="false" aria-controls="micPanel">Mikrofon</button>
         <button id="video" hidden>Matikan video</button>
       </div>
       <div id="karBar" role="status" hidden><span id="karText"></span><button type="button" id="version">Versi lain</button></div>
+      <div id="micNote" role="status" hidden><span id="micNoteText"></span><button type="button" id="micOff">Matikan di sini</button></div>
+      <div id="micPanel" role="group" aria-labelledby="micHead" hidden>
+        <h3 id="micHead">Jadikan perangkat ini mikrofon</h3>
+        <p class="small">Pilih perangkat yang mengeluarkan suaramu. Pilihan ini terpisah dari perangkat musik.</p>
+        <ul id="micList"></ul>
+        <p id="micNone" class="small">Belum ada perangkat lain di ruang ini. Buka ruang ini di perangkat yang akan mengeluarkan suaramu.</p>
+        <p id="micMsg" role="status"></p>
+        <button type="button" class="primary" id="micGo">Nyalakan mikrofon</button>
+        <div id="micLive" hidden>
+          <label>Suara masuk <meter id="micLevel" min="0" max="1" value="0"></meter></label>
+          <label>Volume mikrofon <input type="range" id="micVol" min="0" max="200" value="100"></label>
+        </div>
+        <p class="small">Jauhkan dari speaker supaya tidak berdenging. Suara terlambat sebentar, dan jauh lebih lama lewat speaker Bluetooth.</p>
+      </div>
       <div id="devices" role="group" aria-labelledby="devHead" hidden>
         <h3 id="devHead">Bunyikan musik di</h3>
         <p class="small">Centang semua perangkat yang harus bersuara.</p>

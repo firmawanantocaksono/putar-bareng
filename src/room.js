@@ -11,6 +11,14 @@ const IDLE_DAYS = 30;
 const clean = (s, n) => String(s ?? "").replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, n);
 const uid = () => crypto.randomUUID().slice(0, 8);
 
+/** Tanda perangkat yang boleh dilihat orang lain: tetap sama saat kembali, tetapi id rahasianya tidak bisa ditebak darinya. */
+function publicId(text) {
+  let a = 0xdeadbeef, b = 0x41c6ce57;
+  for (const ch of text) { const c = ch.codePointAt(0); a = Math.imul(a ^ c, 2654435761); b = Math.imul(b ^ c, 1597334677); }
+  a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909);
+  return (a >>> 0).toString(36).padStart(7, "0");
+}
+
 const ALIVE = 150e3; // tab di belakang mengirim ping paling jarang sekali semenit
 
 /** Urutan acak yang selalu berbeda dari urutan semula. */
@@ -129,7 +137,7 @@ export class Room extends DurableObject {
     const seen = new Map();
     for (const w of this.people(except)) {
       const a = w.deserializeAttachment();
-      seen.set(a.id, { pid: a.pid, name: a.name, device: a.device, main: a.main || !!seen.get(a.id)?.main, out: !!a.out || !!seen.get(a.id)?.out });
+      seen.set(a.id, { pid: a.pid, name: a.name, device: a.device, main: a.main || !!seen.get(a.id)?.main, out: !!a.out || !!seen.get(a.id)?.out, mic: a.mic || seen.get(a.id)?.mic });
     }
     return [...seen.values()];
   }
@@ -181,6 +189,16 @@ export class Room extends DurableObject {
     ws.serializeAttachment({ ...a, main: false });
     this.s.main = "-"; // bukan null, supaya tidak otomatis berpindah ke orang berikutnya yang masuk
     this.setPlaying(on);
+  }
+
+  /** Teruskan perkenalan WebRTC, hanya antara mikrofon dan perangkat yang dipilih pemilik mikrofon itu. */
+  relay(ws, m) {
+    const me = ws.deserializeAttachment();
+    if (!me?.id || typeof m.to !== "string" || !m.d || typeof m.d !== "object") return;
+    const all = this.people(ws).map((w) => [w, w.deserializeAttachment()]);
+    const same = all.filter(([, a]) => a.pid === m.to);
+    const [to, a] = all.find(([, x]) => x.sid === m.to) || same.find(([, x]) => x.out) || same.at(-1) || [];
+    if (to && (me.mic?.to.includes(a.pid) || a.mic?.to.includes(me.pid))) this.send(to, { t: "rtc", from: me.pid, sid: me.sid, d: m.d });
   }
 
   // ---------- karaoke ----------
@@ -259,12 +277,12 @@ export class Room extends DurableObject {
     if (this.s.karaoke) this.ctx.waitUntil(this.karaoke());
   }
 
-  allow(ws) {
+  allow(ws, kind = "", max = 30, perSecond = 5) {
     const now = Date.now();
-    const b = this.buckets.get(ws) || { n: 30, at: now };
-    b.n = Math.min(30, b.n + ((now - b.at) / 1000) * 5);
+    if (!this.buckets.has(ws)) this.buckets.set(ws, {});
+    const b = (this.buckets.get(ws)[kind] ||= { n: max, at: now });
+    b.n = Math.min(max, b.n + ((now - b.at) / 1000) * perSecond);
     b.at = now;
-    this.buckets.set(ws, b);
     if (b.n < 1) return false;
     b.n--;
     return true;
@@ -272,10 +290,13 @@ export class Room extends DurableObject {
 
   // ---------- perintah ----------
   async webSocketMessage(ws, raw) {
-    if (typeof raw !== "string" || raw.length > 4000) return;
+    if (typeof raw !== "string" || raw.length > 16000) return;
     let m;
     try { m = JSON.parse(raw); } catch { return; }
     if (!m || typeof m !== "object") return;
+    // Perkenalan mikrofon datang beruntun, jadi jatahnya terpisah dari tombol-tombol.
+    if (m.t === "rtc") { if (this.allow(ws, "rtc", 120, 20)) this.relay(ws, m); return; }
+    if (raw.length > 4000) return;
     if (!this.allow(ws)) return this.send(ws, { t: "error", text: "Terlalu cepat. Tunggu sebentar." });
 
     const me = ws.deserializeAttachment();
@@ -285,9 +306,7 @@ export class Room extends DurableObject {
     if (m.t === "hello") {
       const id = clean(m.id, 40);
       if (!id) return;
-      // `pid` adalah tanda perangkat yang boleh dilihat orang lain. Tab lain di browser yang sama memakai pid yang sama.
-      const twin = this.people(ws).map((w) => w.deserializeAttachment()).find((a) => a.id === id);
-      ws.serializeAttachment({ id, pid: twin?.pid || uid(), name: clean(m.name, 24) || "Tamu", device: clean(m.device, 40), main: false, seen: Date.now() });
+      ws.serializeAttachment({ id, pid: publicId(this.s.code + id), sid: uid(), name: clean(m.name, 24) || "Tamu", device: clean(m.device, 40), main: false, seen: Date.now() });
       const fresh = !this.s.main; // ruang baru: nama dan pilihannya datang dari pembuatnya
       if (fresh) this.s.listed = m.room?.listed !== false;
       this.s.name ||= (fresh && clean(m.room?.name, 40)) || `Ruang ${this.s.mainName || clean(m.name, 24) || "Tamu"}`;
@@ -427,6 +446,16 @@ export class Room extends DurableObject {
       case "lyrics": case "lyricsSearch": case "lyricsPick": case "lyricsOffset": case "translate":
         return this.lyrics(ws, m).catch((e) => this.send(ws, { t: "lyricsError", for: m.t, v: m.v, text: e.message?.length < 90 && !/fetch|timeout|abort/i.test(e.message) ? e.message : "Layanan lirik tidak bisa dihubungi. Coba lagi nanti." }));
 
+      case "mic": { // hanya pemilik mikrofon yang bisa menyalakan dan memilih tujuannya
+        const was = !!me.mic, { mic, ...rest } = me;
+        const to = Array.isArray(m.to) ? [...new Set(m.to.filter((x) => typeof x === "string" && x.length < 12 && x !== me.pid))].slice(0, 10) : [];
+        ws.serializeAttachment(m.on ? { ...rest, mic: { to, vol: Number.isFinite(m.vol) ? Math.round(Math.min(200, Math.max(0, m.vol))) : 100 } } : rest);
+        if (was !== !!m.on) await this.commit(m.on ? `${who} menyalakan mikrofon` : `${who} mematikan mikrofon`);
+        return this.broadcast({ t: "people", people: this.roster() });
+      }
+      case "micOff": // perangkat ini tidak mau mengeluarkan suara mikrofon siapa pun
+        for (const w of this.people()) { const a = w.deserializeAttachment(); if (a.mic?.to.includes(me.pid)) w.serializeAttachment({ ...a, mic: { ...a.mic, to: a.mic.to.filter((x) => x !== me.pid) } }); }
+        return this.broadcast({ t: "people", people: this.roster() });
       case "sound": // minta perangkat utama menyalakan suaranya
         for (const w of this.people()) if (w.deserializeAttachment().out) this.send(w, { t: "sound" });
         return;

@@ -1,4 +1,5 @@
 import { initLyrics } from "/lyrics.js";
+import { initMic } from "/mic.js";
 import { SOURCE_NAMES, sourceOf, loadSource, createPlayer } from "/players.js";
 
 const $ = (id) => document.getElementById(id);
@@ -131,8 +132,9 @@ function receive(m) {
     if (m.note) toast(m.note);
   }
   if (m.t === "sound" && S && loud()) soundOn();
-  if (m.t === "people") { lastPeople = m.people; renderPeople(); if (S) render(); }
+  if (m.t === "people") { lastPeople = m.people; renderPeople(); if (S) render(); mic.update(); }
   lyrics.receive(m);
+  mic.receive(m);
   if (m.t === "error") toast(m.text);
   if (m.t === "added") {
     $("addBtn").disabled = false;
@@ -570,6 +572,8 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden && S 
 // Di perangkat utama posisi dibaca langsung dari pemutar supaya lirik tepat.
 const exact = () => (S?.isMain && ready && loadedPlay === S.playId && seenCue === S.cue && player.getPlayerState() === 1 ? player.getCurrentTime() : position());
 const lyrics = initLyrics({ $, el, store, send, toast, mmss, current, state: () => S, position: exact, moveVideo, hasPlayer, toggle: () => $("play").click() });
+
+const mic = initMic({ $, el, send, state: () => S, people: () => lastPeople });
 
 // ---------- tombol ----------
 $("play").onclick = () => send({ t: S.playing || S.frozen ? "pause" : "play" });

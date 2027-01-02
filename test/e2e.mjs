@@ -65,7 +65,7 @@ async function person(name, path, opt = {}) {
 }
 try {
   for (let i = 0; i < 300; i++) { try { if ((await fetch(BASE + "/api/config")).ok) break; } catch {} await new Promise((r) => setTimeout(r, 200)); }
-  browser = await chromium.launch({ executablePath: process.env.CHROME || undefined });
+  browser = await chromium.launch({ executablePath: process.env.CHROME || undefined, args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] });
   const ani = await person("Ani", "/", { viewport: { width: 1280, height: 800 } });
   await ani.screenshot({ path: SHOTS + "home.png" });
   await until("daftar ruang kosong dijelaskan", async () => (await ani.textContent("#noRooms")).includes("Belum ada ruang"));
@@ -325,6 +325,22 @@ try {
   await until("Audius meredam penyanyi dan tetap berbunyi", async () => (await kar("a.crossOrigin==='anonymous'&&!a.paused&&a.currentTime>0.3")) && (await ani.textContent("#karText")).includes("diredam") && !(await ani.isVisible("#silent")));
   await budi.click("#karaoke"); await until("karaoke mati: audio biasa, posisi lanjut", async () => (await kar("!a.crossOrigin&&!a.paused&&a.currentTime>0.3")) && !(await ani.isVisible("#karBar")));
   await ani.locator("#queue .pick").first().click(); await until("kembali ke YouTube setelah karaoke", () => ani.yt("y.s===1&&!y.m"));
+
+  // Mikrofon
+  await ani.evaluate("(()=>{const o=AudioContext.prototype.createMediaStreamSource;AudioContext.prototype.createMediaStreamSource=function(s){const n=o.call(this,s);window.heard=()=>{const a=this.createAnalyser();n.connect(a);return new Promise(r=>{let m=0,i=0;const t=setInterval(()=>{const b=new Float32Array(2048);a.getFloatTimeDomainData(b);for(const x of b)m=Math.max(m,Math.abs(x));if(++i>25){clearInterval(t);r(m)}},50)})};return n}})()");
+  const fay = await person("Fay", path); await fay.enter();
+  await budi.click("#mic"); await until("perangkat musik menjadi tujuan awal mikrofon", async () => (await budi.locator("#micList input").count()) === 2 && (await budi.locator("#micList li.on").textContent()).includes("Ani"));
+  await budi.click("#micGo"); await until("mikrofon tersambung ke perangkat tujuan", async () => (await budi.locator("#micList li.on").textContent()).includes("tersambung"), 120);
+  await until("suara mikrofon benar-benar sampai", async () => (await ani.evaluate("heard()")) > 0.02);
+  await until("semua orang tahu mikrofon siapa yang aktif", async () => (await ani.textContent("#micNoteText")) === "Mikrofon Budi terdengar di perangkat ini." && (await fay.textContent("#micNoteText")).includes("terdengar di Ani") && !(await fay.isVisible("#micOff")));
+  await budi.locator("#micPanel").scrollIntoViewIfNeeded(); await budi.screenshot({ path: SHOTS + "mik-hp.png" });
+  await until("musik tidak terganggu", () => ani.yt("y.s===1&&!y.m"));
+  await budi.locator("#micList li", { hasText: "Fay" }).locator("input").check(); await until("mikrofon keluar di dua perangkat, termasuk yang bukan perangkat musik", async () => (await budi.locator("#micList li.on", { hasText: ", tersambung" }).count()) === 2 && (await fay.yt("y.m")), 120);
+  await fay.reload(); await fay.enter(); await until("tersambung lagi setelah tujuannya dimuat ulang", async () => (await fay.textContent("#micNoteText")).includes("perangkat ini") && (await budi.locator("#micList li.on", { hasText: ", tersambung" }).count()) === 2, 120);
+  await ani.click("#micOff"); await until("tujuan bisa menolak suara mikrofon", async () => (await budi.locator("#micList li.on").count()) === 1 && (await budi.locator("#micList li.on").textContent()).includes("Fay") && !(await ani.isVisible("#micOff")));
+  await budi.click("#micGo"); await until("mikrofon dimatikan", async () => !(await ani.isVisible("#micNote")) && (await budi.getAttribute("#mic", "aria-pressed")) === "false");
+  await fay.context().close();
+  await budi.evaluate("Object.defineProperty(navigator,'mediaDevices',{value:undefined,configurable:true})"); await budi.click("#micGo"); await until("alamat tanpa https dijelaskan", async () => (await budi.textContent("#micMsg")).includes("https")); await budi.click("#mic");
 
   // Suara tidak keluar
   await ani.yt("y.mute(),1");
