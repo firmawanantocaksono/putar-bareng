@@ -470,7 +470,7 @@ setInterval(report, 2000);
 // ---------- penjaga suara ----------
 // Perangkat utama memeriksa apakah musiknya benar-benar berbunyi. Bila tidak, ia mencoba lagi sendiri,
 // lalu memberi tahu semua orang, yang bisa menekan "Nyalakan suara" dari layar mana pun.
-let opened = false, bornAt = 0, stuckAt = 0, stuckFor = null, mutedAt = 0, retried = 0, fixAt = 0;
+let opened = false, bornAt = 0, stuckAt = 0, stuckFor = null, mutedAt = 0, retried = 0, fixAt = 0, remade = null;
 let hush = ""; // keadaan suara di perangkat tambahan, hanya ditampilkan di layarnya sendiri
 function guard() {
   if (S && !S.isMain && (!S.sounds || !S.playing) && hush) { hush = ""; renderSilent(); }
@@ -484,6 +484,8 @@ function guard() {
     if (!player && t > 3000) drive();
     // Pemutar yang tidak pernah siap, atau tetap diam setelah tombol ditekan, dibuat ulang.
     else if ((player && !ready && now - bornAt > 15000) || (fixAt && now - fixAt > 2500)) { fixAt = 0; stopPlayer(); drive(); }
+    // Sesekali pemutar YouTube siap tetapi tidak pernah mulai. Buat ulang sekali untuk tiap lagu.
+    else if (ready && st !== 3 && t > 8500 && !document.hidden && remade !== song) { remade = song; stopPlayer(); drive(); }
     else if (ready && st !== 3 && t > 2000 * (retried + 1) && retried < 3) { retried++; player.playVideo(); }
   } else fixAt = 0;
   mutedAt = st === 1 && player.isMuted() ? mutedAt || now : 0;

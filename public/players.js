@@ -66,13 +66,15 @@ class AudiusPlayer extends Base {
   filter() {
     const c = this.ctx = new this.w.AudioContext(), src = c.createMediaElementSource(this.a);
     const gain = (v) => { const g = c.createGain(); g.gain.value = v; return g; };
-    const split = c.createChannelSplitter(2), minus = gain(-1), side = gain(0.9), low = c.createBiquadFilter(), bass = gain(0.8);
+    const split = c.createChannelSplitter(2), minus = gain(-1), side = gain(0.65), low = c.createBiquadFilter(), bass = gain(0.6), cap = c.createDynamicsCompressor();
+    // Pembatas, supaya suara keras tidak pecah.
+    cap.threshold.value = -3; cap.knee.value = 0; cap.ratio.value = 20; cap.attack.value = 0.002; cap.release.value = 0.1;
     low.type = "lowpass"; low.frequency.value = 130;
     side.channelCount = 1; side.channelCountMode = "explicit";
     low.channelCount = 1; low.channelCountMode = "explicit";
     src.connect(split); split.connect(side, 0); split.connect(minus, 1); minus.connect(side);
     src.connect(low); low.connect(bass);
-    side.connect(c.destination); bass.connect(c.destination);
+    side.connect(cap); bass.connect(cap); cap.connect(c.destination);
     c.resume().catch(() => {});
   }
   isMuted() { return !!this.ctx && this.ctx.state !== "running"; }

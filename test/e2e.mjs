@@ -337,6 +337,8 @@ try {
   await ani.evaluate("blockPlay=false"); await ani.click("#sound"); await until("tombol memulai lagunya lagi", async () => (await ani.yt("y.s===1&&!y.m")) && !(await budi.isVisible("#silent")));
   await ani.evaluate("blockPlay=true;fakePlayer.old=1"); await ani.yt("y.s=-1,1"); await until("macet lagi", () => ani.isVisible("#sound"), 90); await ani.click("#sound");
   await until("pemutar yang tetap macet dibuat ulang", () => ani.yt("!y.old")); await ani.evaluate("blockPlay=false"); await until("lalu berbunyi dengan suara", () => ani.yt("y.s===1&&!y.m"));
+  await ani.evaluate("blockPlay=true;fakePlayer.old=2"); await ani.yt("y.s=-1,1"); await until("pemutar macet dibuat ulang sendiri tanpa tombol", () => ani.yt("!y.old"), 140);
+  await ani.evaluate("blockPlay=false"); await until("lalu mulai sendiri", async () => (await ani.yt("y.s===1&&!y.m")) && !(await ani.isVisible("#silent")));
   // Perilaku Chrome asli: video tidak mulai di tab yang tersembunyi.
   await ani.evaluate("blockPlay=true;Object.defineProperty(document,'hidden',{value:true,configurable:true})"); await ani.yt("y.s=-1,1");
   await until("tab yang tersembunyi dijelaskan ke remote", async () => (await budi.textContent("#silentText")).includes("Buka tab"));
