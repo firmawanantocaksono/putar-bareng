@@ -90,6 +90,12 @@ export function initMic({ $, el, send, state, people }) {
   document.addEventListener("visibilitychange", () => { if (!document.hidden && stream) awake(); if (!document.hidden) ctx?.resume().catch(() => {}); });
 
   // ---------- penerima ----------
+  /** Lunakkan puncak suara supaya tidak pecah, tanpa menambah jeda. Masukannya setengah ukuran, jadi rentangnya -2 sampai 2. */
+  function softClip(c) {
+    const s = c.createWaveShaper();
+    s.curve = Float32Array.from({ length: 4097 }, (_, i) => { const x = (i / 2048 - 1) * 2, a = Math.abs(x); return Math.sign(x) * (a < 0.7 ? a : 0.7 + 0.28 * Math.tanh((a - 0.7) / 0.28)); });
+    return s;
+  }
   async function answer(m) {
     drop(m.sid);
     const pc = new RTCPeerConnection(ICE), p = { pc, n: m.d.n, pid: m.from, queue: [] };
@@ -103,7 +109,7 @@ export function initMic({ $, el, send, state, people }) {
       ctx.resume().catch(() => {});
       // Chrome baru mengalirkan suara WebRTC ke Web Audio bila juga terpasang di elemen audio.
       p.audio = Object.assign(new Audio(), { srcObject: s, muted: true }); p.audio.play().catch(() => {});
-      p.gain = ctx.createGain(); ctx.createMediaStreamSource(s).connect(p.gain).connect(ctx.destination);
+      p.gain = ctx.createGain(); ctx.createMediaStreamSource(s).connect(p.gain).connect(softClip(ctx)).connect(ctx.destination);
       volumes();
     };
     pc.onconnectionstatechange = () => { if (["failed", "closed"].includes(pc.connectionState) && into.get(m.sid) === p) drop(m.sid); render(); };
@@ -115,7 +121,7 @@ export function initMic({ $, el, send, state, people }) {
     } catch { drop(m.sid); }
   }
   function drop(sid) { const p = into.get(sid); into.delete(sid); if (!p) return; p.pc.close(); p.gain?.disconnect(); if (p.audio) p.audio.srcObject = null; if (!into.size && ctx) { ctx.close(); ctx = null; } }
-  function volumes() { for (const p of into.values()) { const v = people().find((x) => x.pid === p.pid)?.mic?.vol; if (p.gain && Number.isFinite(v)) p.gain.gain.value = v / 100; } }
+  function volumes() { for (const p of into.values()) { const v = people().find((x) => x.pid === p.pid)?.mic?.vol; if (p.gain && Number.isFinite(v)) p.gain.gain.value = v / 200; } }
 
   // ---------- pesan ----------
   function receive(m) {
