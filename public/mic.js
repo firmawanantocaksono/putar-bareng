@@ -115,6 +115,24 @@ export function initMic({ $, el, store, send, state, people }) {
     s.curve = Float32Array.from({ length: 4097 }, (_, i) => { const x = (i / 2048 - 1) * 2, a = Math.abs(x); return Math.sign(x) * (a < 0.7 ? a : 0.7 + 0.28 * Math.tanh((a - 0.7) / 0.28)); });
     return s;
   }
+  const PARTS = ["bass", "treble", "gain", "wait", "again", "wet", "check"];
+  function build(p) {
+    p.src.disconnect();
+    for (const k of PARTS) p[k]?.disconnect();
+    const shelf = (type, hz) => { const f = ctx.createBiquadFilter(); f.type = type; f.frequency.value = hz; return f; };
+    Object.assign(p, { bass: shelf("lowshelf", 220), treble: shelf("highshelf", 3500), wait: ctx.createDelay(1), again: ctx.createGain(), gain: ctx.createGain(), wet: ctx.createGain(), check: ctx.createAnalyser() });
+    p.src.connect(p.bass).connect(p.treble).connect(p.gain).connect(bus);
+    // Delay hanya menambah gema di belakang; suara aslinya tidak ikut terlambat.
+    p.gain.connect(p.wait); p.wait.connect(p.again).connect(p.wait); p.wait.connect(p.wet).connect(bus);
+    p.check.fftSize = 32768; p.gain.connect(p.check); p.wait.connect(p.check);
+  }
+  // Satu nilai rusak (NaN) di filter atau gema akan membisukan mikrofon selamanya, jadi rangkaiannya dibuat ulang.
+  const probe = new Float32Array(32768); // sekitar 0,7 detik, lebih panjang dari jarak pemeriksaan
+  setInterval(() => {
+    let bad = false;
+    for (const p of into.values()) if (p.check) { p.check.getFloatTimeDomainData(probe); if (!probe.every(Number.isFinite)) { build(p); bad = true; } }
+    if (bad) volumes();
+  }, 500);
   async function answer(m) {
     drop(m.sid);
     const pc = new RTCPeerConnection(ICE), p = { pc, n: m.d.n, pid: m.from, queue: [] };
@@ -130,11 +148,8 @@ export function initMic({ $, el, store, send, state, people }) {
       p.audio = Object.assign(new Audio(), { srcObject: s, muted: true }); p.audio.play().catch(() => {});
       // Satu pelunak untuk semua mikrofon, supaya jumlahnya juga tidak pecah.
       if (!bus) { bus = softClip(ctx); bus.connect(ctx.destination); }
-      const shelf = (type, hz) => { const f = ctx.createBiquadFilter(); f.type = type; f.frequency.value = hz; return f; };
-      Object.assign(p, { gain: ctx.createGain(), bass: shelf("lowshelf", 220), treble: shelf("highshelf", 3500), wait: ctx.createDelay(1), again: ctx.createGain(), wet: ctx.createGain() });
-      ctx.createMediaStreamSource(s).connect(p.bass).connect(p.treble).connect(p.gain).connect(bus);
-      // Delay hanya menambah gema di belakang; suara aslinya tidak ikut terlambat.
-      p.gain.connect(p.wait); p.wait.connect(p.again).connect(p.wait); p.wait.connect(p.wet).connect(bus);
+      p.src = ctx.createMediaStreamSource(s);
+      build(p);
       volumes();
     };
     pc.onconnectionstatechange = () => { if (["failed", "closed"].includes(pc.connectionState) && into.get(m.sid) === p) drop(m.sid); render(); };
@@ -145,7 +160,7 @@ export function initMic({ $, el, store, send, state, people }) {
       addIce(p, p.queue.splice(0));
     } catch { drop(m.sid); }
   }
-  function drop(sid) { const p = into.get(sid); into.delete(sid); if (!p) return; p.pc.close(); for (const k of ["gain", "wait", "again", "wet"]) p[k]?.disconnect(); if (p.audio) p.audio.srcObject = null; if (!into.size && ctx) { ctx.close(); ctx = bus = null; } }
+  function drop(sid) { const p = into.get(sid); into.delete(sid); if (!p) return; p.pc.close(); p.src?.disconnect(); for (const k of PARTS) p[k]?.disconnect(); if (p.audio) p.audio.srcObject = null; if (!into.size && ctx) { ctx.close(); ctx = bus = null; } }
   function volumes() { for (const p of into.values()) {
     const m = people().find((x) => x.pid === p.pid)?.mic;
     if (!p.gain || !m) continue;
