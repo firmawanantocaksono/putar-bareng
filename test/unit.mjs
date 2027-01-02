@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { pick } from "../src/karaoke.js";
 import { guess, parseLrc, score, translate } from "../src/lyrics.js";
 
 assert.deepEqual(guess("Kanal Contoh - Senja di Kota Tua (Official Music Video)", "KanalVEVO"), { artist: "Kanal Contoh", track: "Senja di Kota Tua", who: "Kanal" });
@@ -20,4 +21,6 @@ assert.equal(sent, 1);
 const real = fetch; globalThis.fetch = async (u) => Response.json({ responseStatus: 200, responseData: { translatedText: new URL(u).searchParams.get("q").replace(/^/gm, "M:") } });
 assert.deepEqual(await translate({ AI: { run: async () => { throw new Error("jatah habis"); } } }, ["satu", "dua"], "en"), ["M:satu", "M:dua"], "cadangan dipakai");
 globalThis.fetch = real;
+const kar = (t) => ({ videoId: t, title: t });
+assert.deepEqual(pick([kar("Dan (live)"), kar("Karaoke Lagu Lain"), kar("DAN karaoke female key"), kar("Dan - Sheila On 7 (KARAOKE)")], { artist: "Sheila on 7", track: "Dan" }).map((x) => x.title), ["Dan - Sheila On 7 (KARAOKE)", "DAN karaoke female key"], "karaoke yang cocok");
 console.log("ok   uji lirik dan terjemahan");

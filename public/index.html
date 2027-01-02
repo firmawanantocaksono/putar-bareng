@@ -73,11 +73,15 @@
         <button id="take" hidden>Bunyikan di perangkat ini</button>
         <button id="pick" aria-expanded="false" aria-controls="devices">Pilih perangkat</button>
         <button id="release" hidden>Lepas suara</button>
+        <button id="karaoke" aria-pressed="false">Karaoke</button>
         <button id="video" hidden>Matikan video</button>
       </div>
+      <div id="karBar" role="status" hidden><span id="karText"></span><button type="button" id="version">Versi lain</button></div>
       <div id="devices" role="group" aria-labelledby="devHead" hidden>
         <h3 id="devHead">Bunyikan musik di</h3>
+        <p class="small">Centang semua perangkat yang harus bersuara.</p>
         <ul id="devList"></ul>
+        <div id="trim" hidden><span>Suara di sini <b id="trimNow"></b></span><button type="button" id="sooner">Majukan</button><button type="button" id="delay">Mundurkan</button></div>
         <p class="small">Perangkat lain muncul di sini setelah membuka link ruang ini dan menekan Masuk.</p>
       </div>
     </section>

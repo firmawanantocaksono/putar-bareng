@@ -1,6 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { NO_TITLE } from "./youtube.js";
 import { resolve } from "./sources.js";
+import { findKaraoke, isKaraoke } from "./karaoke.js";
 import { LANGS, findLyrics, searchLyrics, getLyrics, translate } from "./lyrics.js";
 
 const MAX_QUEUE = 300;
@@ -45,6 +46,8 @@ const emptyState = () => ({
   frozen: false,    // seharusnya berputar, tetapi perangkat utama sedang tidak terhubung
   main: null,       // id rahasia perangkat utama (sumber suara)
   mainName: "",
+  outs: [],         // id rahasia semua perangkat yang dicentang untuk bersuara, termasuk perangkat utama
+  karaoke: false,
 });
 
 export class Room extends DurableObject {
@@ -54,7 +57,9 @@ export class Room extends DurableObject {
     this.jobs = new Map();      // pekerjaan lirik yang sedang berjalan, supaya tidak dobel
     this.translations = [];     // waktu terjemahan terakhir, untuk membatasi jatah
     ctx.blockConcurrencyWhile(async () => {
-      this.s = { ...emptyState(), ...(await ctx.storage.get("state")) };
+      const old = await ctx.storage.get("state");
+      this.s = { ...emptyState(), ...old };
+      if (old && !old.outs && old.main && old.main !== "-") this.s.outs = [old.main];
       // Ruang lama mungkin masih berisi lagu ganda.
       const active = this.s.queue.find((x) => x.uid === this.s.current)?.videoId, seen = new Set();
       this.s.queue = this.s.queue.filter((x) => (x.videoId === active ? x.uid === this.s.current : !seen.has(x.videoId) && seen.add(x.videoId)));
@@ -85,12 +90,17 @@ export class Room extends DurableObject {
   async left(ws) {
     const a = ws.deserializeAttachment();
     if (a?.main) {
-      ws.serializeAttachment({ ...a, main: false });
-      // Tab lain di browser yang sama melanjutkan. Bila tidak ada, musik berhenti sampai ada yang mengambil suara.
-      const twin = this.people(ws).findLast((w) => w.deserializeAttachment().id === a.id);
-      if (twin) this.claim(twin);
+      ws.serializeAttachment({ ...a, main: false, out: false });
+      // Tab lain di browser yang sama melanjutkan, atau perangkat lain yang dicentang. Bila tidak ada, musik
+      // berhenti sampai ada yang mengambil suara.
+      const next = this.twin(ws, a.id) || this.people(ws).find((w) => w.deserializeAttachment().out);
+      if (next) this.claim(next);
       else if (this.s.playing) { this.setPlaying(false, this.position()); this.s.frozen = true; }
       await this.commit();
+    } else if (a?.out) {
+      ws.serializeAttachment({ ...a, out: false });
+      const twin = this.twin(ws, a.id);
+      if (twin) { this.setOut(twin, true); await this.commit(); }
     }
     this.broadcast({ t: "people", people: this.roster(ws) }, ws);
     this.report(ws);
@@ -119,7 +129,7 @@ export class Room extends DurableObject {
     const seen = new Map();
     for (const w of this.people(except)) {
       const a = w.deserializeAttachment();
-      seen.set(a.id, { pid: a.pid, name: a.name, device: a.device, main: a.main || !!seen.get(a.id)?.main });
+      seen.set(a.id, { pid: a.pid, name: a.name, device: a.device, main: a.main || !!seen.get(a.id)?.main, out: !!a.out || !!seen.get(a.id)?.out });
     }
     return [...seen.values()];
   }
@@ -127,10 +137,22 @@ export class Room extends DurableObject {
 
   /** Keadaan untuk satu koneksi. Id rahasia tidak pernah dikirim ke orang lain. */
   view(ws, online = this.online()) {
-    const { main, owner, ...pub } = this.s; // `owner` masih ada di ruang lama
+    const { main, owner, outs, ...pub } = this.s; // `owner` masih ada di ruang lama
     const a = ws.deserializeAttachment();
-    return { ...pub, online, isMain: a.main, me: a.pid };
+    return { ...pub, online, isMain: a.main, sounds: !!a.out, me: a.pid };
   }
+  twin(ws, id) { return this.people(ws).findLast((w) => w.deserializeAttachment().id === id); }
+  /** Centang atau lepas satu perangkat sebagai sumber suara. Satu browser hanya bersuara dari satu tab. */
+  setOut(ws, on) {
+    const { id } = ws.deserializeAttachment();
+    for (const w of this.people()) {
+      const a = w.deserializeAttachment();
+      if (a.id === id && !!a.out !== (on && w === ws)) w.serializeAttachment({ ...a, out: on && w === ws });
+    }
+    this.s.outs = this.s.outs.filter((x) => x !== id);
+    if (on) this.s.outs.push(id);
+  }
+  /** Jadikan perangkat utama: ia bersuara, dan posisinya menjadi patokan semua layar. */
   claim(ws) {
     const me = ws.deserializeAttachment();
     for (const w of this.people(ws)) {
@@ -141,11 +163,49 @@ export class Room extends DurableObject {
     const resume = this.s.playing || this.s.frozen;
     const pos = this.position();
     ws.serializeAttachment({ ...me, main: true });
+    this.setOut(ws, true);
     Object.assign(this.s, { main: me.id, mainName: me.name });
     this.s.cue++;
     this.s.silent = "";
     this.setPlaying(resume, pos);
   }
+
+  /** Lepas suara dari satu perangkat. Bila itu perangkat utama, perangkat lain yang dicentang menjadi patokan. */
+  mute(ws) {
+    this.setOut(ws, false);
+    const a = ws.deserializeAttachment();
+    if (!a.main) return;
+    const next = this.people(ws).find((w) => w.deserializeAttachment().out);
+    if (next) return this.claim(next);
+    const on = this.s.playing;
+    ws.serializeAttachment({ ...a, main: false });
+    this.s.main = "-"; // bukan null, supaya tidak otomatis berpindah ke orang berikutnya yang masuk
+    this.setPlaying(on);
+  }
+
+  // ---------- karaoke ----------
+  /** Carikan versi karaoke untuk lagu yang aktif dan lagu sesudahnya, supaya siap saat gilirannya. */
+  async karaoke() {
+    const i = this.index();
+    for (const x of i < 0 ? [] : [this.s.queue[i], this.s.queue[i + 1]]) if (x && !/^(au|sc):/.test(x.videoId) && !x.kv && !x.ks) await this.findVersion(x);
+  }
+  findVersion(song) {
+    return this.once("kar:" + song.videoId, async () => {
+      const key = "kar:" + song.videoId;
+      let list = await this.ctx.storage.get(key), ks = "";
+      if (isKaraoke(song.title)) ks = "self";
+      else if (song.title === NO_TITLE) ks = "none";
+      else if (!list && !this.env.YOUTUBE_API_KEY) ks = "nokey";
+      else if (!list) try { await this.ctx.storage.put(key, list = await findKaraoke(this.env, song)); } catch { ks = "error"; }
+      const x = this.s.queue.find((q) => q.uid === song.uid);
+      if (!x) return;
+      if (!ks && !list.length) ks = "none";
+      if (ks) x.ks = ks; else this.setVersion(x, list, 0);
+      if (x.kv && x.uid === this.s.current && this.s.karaoke) this.start(x, this.s.playing || this.s.frozen);
+      await this.commit();
+    });
+  }
+  setVersion(x, list, i) { Object.assign(x, { kv: list[i].videoId, kt: list[i].title, ki: i, kn: list.length }); }
 
   send(ws, msg) { try { ws.send(JSON.stringify(msg)); } catch {} }
   broadcast(msg, except) {
@@ -196,6 +256,7 @@ export class Room extends DurableObject {
     const online = this.online();
     for (const w of this.people()) this.send(w, { t: "state", state: this.view(w, online), now: Date.now(), note });
     this.report();
+    if (this.s.karaoke) this.ctx.waitUntil(this.karaoke());
   }
 
   allow(ws) {
@@ -231,7 +292,10 @@ export class Room extends DurableObject {
       if (fresh) this.s.listed = m.room?.listed !== false;
       this.s.name ||= (fresh && clean(m.room?.name, 40)) || `Ruang ${this.s.mainName || clean(m.name, 24) || "Tamu"}`;
       // Orang pertama di ruang menjadi perangkat utama; ia tetap utama saat kembali.
-      if (!this.s.main || this.s.main === id) this.claim(ws);
+      // Perangkat yang dicentang bersuara lagi, dan menjadi patokan bila perangkat utama sedang pergi.
+      const checked = this.s.outs.includes(id);
+      if (!this.s.main || this.s.main === id || (checked && !this.online())) this.claim(ws);
+      else if (checked) this.setOut(ws, true);
       await this.commit();
       this.broadcast({ t: "people", people: this.roster() });
       return;
@@ -315,32 +379,56 @@ export class Room extends DurableObject {
       case "listed":
         s.listed = !!m.on;
         return this.commit(s.listed ? "Ruang ini tampil di daftar ruang" : "Ruang ini disembunyikan dari daftar ruang");
+      case "karaoke": {
+        if (!!m.on === s.karaoke) return;
+        s.karaoke = !!m.on;
+        for (const x of s.queue) if (x.ks === "error" || x.ks === "nokey") delete x.ks;
+        const now = s.queue[this.index()], on = s.playing || s.frozen, pos = this.position();
+        if (now?.kv) this.start(now, on && !s.ended);
+        else if (now?.videoId.startsWith("au:")) { const { dur, ended } = s; this.start(now, on); this.setPlaying(on, pos); Object.assign(s, { dur, ended }); }
+        return this.commit(s.karaoke ? `${who} menyalakan mode karaoke` : `${who} mematikan mode karaoke`);
+      }
+      case "version": { // versi karaoke lain untuk lagu yang aktif
+        const now = s.queue[this.index()], list = now?.kv && s.karaoke && (await this.ctx.storage.get("kar:" + now.videoId));
+        if (!list || list.length < 2 || s.queue[this.index()] !== now) return;
+        this.setVersion(now, list, (now.ki + 1) % list.length);
+        this.start(now, s.playing || s.frozen);
+        return this.commit(`${who} memilih versi karaoke lain`);
+      }
       case "volume":
         if (!Number.isFinite(m.v)) return;
         s.volume = Math.round(Math.min(100, Math.max(0, m.v)));
         return this.commit();
-      case "use": { // pilih perangkat yang membunyikan musik; siapa pun boleh
+      case "use": case "speaker": { // pilih perangkat yang membunyikan musik; siapa pun boleh
         const same = this.people().filter((w) => w.deserializeAttachment().pid === m.pid);
         if (!same.length) return this.send(ws, { t: "error", text: "Perangkat itu sudah tidak terhubung." });
-        if (same.some((w) => w.deserializeAttachment().main)) return;
-        const target = same.includes(ws) ? ws : same.at(-1), to = target.deserializeAttachment();
-        this.claim(target);
-        await this.commit(target === ws ? `Suara sekarang keluar dari perangkat ${who}` : `${who} memindahkan suara ke ${to.name}${to.device ? ` (${to.device})` : ""}`);
+        const target = same.find((w) => w.deserializeAttachment().out) || (same.includes(ws) ? ws : same.at(-1)), to = target.deserializeAttachment();
+        const label = `${to.name}${to.device ? ` (${to.device})` : ""}`;
+        if (m.t === "speaker") {
+          if (!!m.on === !!to.out) return;
+          if (m.on) { if (this.online()) this.setOut(target, true); else this.claim(target); } else this.mute(target);
+          await this.commit(m.on ? `Musik juga terdengar di ${label}` : `${label} tidak lagi bersuara`);
+          return this.broadcast({ t: "people", people: this.roster() });
+        }
+        // "use": hanya perangkat ini yang bersuara.
+        if (to.main && this.people().filter((w) => w.deserializeAttachment().out).length === 1) return;
+        for (const w of this.people()) { const a = w.deserializeAttachment(); if (a.out) w.serializeAttachment({ ...a, out: false }); }
+        s.outs = [];
+        if (to.main) this.setOut(target, true); else this.claim(target);
+        await this.commit(target === ws ? `Suara sekarang keluar dari perangkat ${who}` : `${who} memindahkan suara ke ${label}`);
         return this.broadcast({ t: "people", people: this.roster() });
       }
       case "release":
-        if (!me.main) return;
-        ws.serializeAttachment({ ...me, main: false });
-        s.main = "-"; // bukan null, supaya tidak otomatis berpindah ke orang berikutnya yang masuk
-        this.setPlaying(s.playing);
-        await this.commit(`${who} melepas suara. Siapa pun bisa mengambilnya.`);
+        if (!me.out) return;
+        this.mute(ws);
+        await this.commit(this.online() ? `${who} melepas suara` : `${who} melepas suara. Siapa pun bisa mengambilnya.`);
         return this.broadcast({ t: "people", people: this.roster() });
 
       case "lyrics": case "lyricsSearch": case "lyricsPick": case "lyricsOffset": case "translate":
         return this.lyrics(ws, m).catch((e) => this.send(ws, { t: "lyricsError", for: m.t, v: m.v, text: e.message?.length < 90 && !/fetch|timeout|abort/i.test(e.message) ? e.message : "Layanan lirik tidak bisa dihubungi. Coba lagi nanti." }));
 
       case "sound": // minta perangkat utama menyalakan suaranya
-        for (const w of this.people()) if (w.deserializeAttachment().main) this.send(w, { t: "sound" });
+        for (const w of this.people()) if (w.deserializeAttachment().out) this.send(w, { t: "sound" });
         return;
 
       // ----- laporan dari perangkat utama -----
@@ -348,11 +436,14 @@ export class Room extends DurableObject {
         if (!me.main || m.playId !== s.playId || !["", "muted", "stuck", "hidden"].includes(m.why) || m.why === s.silent || (m.why && !s.playing)) return;
         s.silent = m.why;
         return this.commit();
-      case "at": // posisi sebenarnya (iklan dan buffering membuatnya meleset)
+      case "at": { // posisi sebenarnya (iklan dan buffering membuatnya meleset)
         if (!me.main || m.playId !== s.playId || m.cue !== s.cue || !Number.isFinite(m.pos)) return;
         if (Number.isFinite(m.dur) && m.dur > 0) s.dur = m.dur;
-        this.setPlaying(s.playing, m.pos);
+        // `c` adalah jam ruang saat posisi dibaca, supaya lama pengiriman tidak ikut menggeser patokan.
+        const late = s.playing && Number.isFinite(m.c) ? Math.min(2, Math.max(0, (Date.now() - m.c) / 1000)) : 0;
+        this.setPlaying(s.playing, m.pos + late);
         return this.commit();
+      }
       case "meta": { // judul dari pemutar, bila pencarian judul di server gagal
         const now = s.queue[this.index()];
         const title = clean(m.title, 200);
@@ -367,7 +458,15 @@ export class Room extends DurableObject {
         return this.commit();
       case "broken": {
         if (!me.main || m.playId !== s.playId || !s.current) return;
-        const title = s.queue[this.index()]?.title;
+        const now = s.queue[this.index()], title = now?.title;
+        if (s.karaoke && now?.kv) { // versi karaokenya yang rusak: coba versi lain, lalu kembali ke versi asli
+          const list = (await this.ctx.storage.get("kar:" + now.videoId)) || [];
+          if (m.playId !== s.playId) return;
+          if (list[now.ki + 1]) this.setVersion(now, list, now.ki + 1);
+          else { for (const k of ["kv", "kt", "ki", "kn"]) delete now[k]; now.ks = "none"; }
+          this.start(now, s.playing);
+          return this.commit();
+        }
         const next = s.queue[this.index() + 1];
         if (next) this.start(next, s.playing); else this.stop();
         return this.commit(`${title} tidak bisa diputar di sini, jadi dilewati`);
@@ -395,7 +494,7 @@ export class Room extends DurableObject {
     if (m.t === "lyrics") {
       if (!data || (data.none && Date.now() - data.at > 864e5)) {
         data = await this.once(key, async () => {
-          const dur = song.uid === this.s.current ? this.s.dur : 0;
+          const dur = song.uid === this.s.current && !(this.s.karaoke && song.kv) ? this.s.dur : 0;
           const got = (await findLyrics(this.env, { ...song, dur })) || { none: true, at: Date.now() };
           await kv.put(key, got);
           return got;

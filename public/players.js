@@ -19,13 +19,13 @@ export function loadSource(src, w) {
   return Promise.resolve();
 }
 
-export function createPlayer(src, w, node, song, main, events) {
+export function createPlayer(src, w, node, song, main, loud, events) {
   if (src === "au") return new AudiusPlayer(w, node, events);
   if (src === "sc") return new SoundCloudPlayer(w, node, song, events);
   return new w.YT.Player(node, {
     width: "100%", height: "100%",
     // Di layar lain videonya hanya mengikuti, jadi tombol bawaan YouTube tidak ditampilkan.
-    playerVars: { autoplay: 0, controls: main ? 1 : 0, disablekb: main ? 0 : 1, mute: main ? 0 : 1, playsinline: 1, rel: 0, origin: location.origin },
+    playerVars: { autoplay: 0, controls: main ? 1 : 0, disablekb: main ? 0 : 1, mute: loud ? 0 : 1, playsinline: 1, rel: 0, origin: location.origin },
     events,
   });
 }
@@ -38,23 +38,51 @@ class Base {
   getVolume() { return this.volume; }
   isMuted() { return false; }
   unMute() {}
+  setPlaybackRate() {}
 }
 
 class AudiusPlayer extends Base {
   constructor(w, node, events) {
     super(events);
     this.img = Object.assign(w.document.createElement("img"), { alt: "", className: "art", onerror: () => { this.img.style.visibility = "hidden"; } });
-    const a = this.a = w.document.createElement("audio");
+    this.w = w;
+    this.make();
+    node.replaceWith(this.img); this.img.after(this.a);
+    setTimeout(() => { if (!this.dead) events.onReady(); });
+  }
+  make() {
+    const a = this.a = this.w.document.createElement("audio");
     a.preload = "auto";
     a.onplaying = () => this.set(1);
     a.onwaiting = () => { if (!a.paused) this.set(3); };
     a.onpause = () => { if (!a.ended) this.set(2); };
     a.onended = () => this.set(0);
-    a.onerror = () => this.fail(5);
-    node.replaceWith(this.img); this.img.after(a);
-    setTimeout(() => { if (!this.dead) events.onReady(); });
+    a.onerror = () => { if (a === this.a) this.fail(5); };
+    a.volume = this.volume / 100;
   }
-  load({ song, startSeconds }) {
+  /** Ganti elemen audio. Elemen yang sudah masuk Web Audio tidak bisa dikeluarkan lagi. */
+  swap() { const old = this.a; old.onpause = old.onended = old.onplaying = old.onwaiting = null; old.pause(); this.make(); old.replaceWith(this.a); old.removeAttribute("src"); old.load(); this.ctx?.close(); this.ctx = null; }
+  /** Redam penyanyi: suara yang sama di kiri dan kanan (biasanya vokal) saling menghapus, bas dikembalikan. */
+  filter() {
+    const c = this.ctx = new this.w.AudioContext(), src = c.createMediaElementSource(this.a);
+    const gain = (v) => { const g = c.createGain(); g.gain.value = v; return g; };
+    const split = c.createChannelSplitter(2), minus = gain(-1), side = gain(0.9), low = c.createBiquadFilter(), bass = gain(0.8);
+    low.type = "lowpass"; low.frequency.value = 130;
+    side.channelCount = 1; side.channelCountMode = "explicit";
+    low.channelCount = 1; low.channelCountMode = "explicit";
+    src.connect(split); split.connect(side, 0); split.connect(minus, 1); minus.connect(side);
+    src.connect(low); low.connect(bass);
+    side.connect(c.destination); bass.connect(c.destination);
+    c.resume().catch(() => {});
+  }
+  isMuted() { return !!this.ctx && this.ctx.state !== "running"; }
+  unMute() { this.ctx?.resume().catch(() => {}); }
+  setPlaybackRate(r) { this.a.playbackRate = r; }
+  load({ song, startSeconds, karaoke }) {
+    if (!!karaoke !== !!this.ctx) {
+      if (this.ctx) this.swap();
+      else { this.a.crossOrigin = "anonymous"; this.filter(); }
+    }
     this.state = -1;
     this.img.style.visibility = song.art ? "" : "hidden";
     if (song.art) this.img.src = song.art;
@@ -69,7 +97,7 @@ class AudiusPlayer extends Base {
   setVolume(v) { this.volume = v; this.a.volume = v / 100; }
   getCurrentTime() { return this.a.currentTime; }
   getDuration() { return Number.isFinite(this.a.duration) ? this.a.duration : 0; }
-  destroy() { this.dead = true; this.a.pause(); this.a.removeAttribute("src"); this.a.load(); }
+  destroy() { this.dead = true; this.a.pause(); this.a.removeAttribute("src"); this.a.load(); this.ctx?.close(); }
 }
 
 class SoundCloudPlayer extends Base {

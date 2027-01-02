@@ -41,10 +41,19 @@ ruang hanya boleh dibuka oleh orang yang punya link.
 
 Mode Acak mengacak urutan putar dan berlaku untuk semua orang. Saat dimatikan, urutan asli kembali.
 
+## Karaoke
+
+Tombol "Karaoke" berlaku untuk satu ruang. Suara video YouTube tidak bisa diolah dari aplikasi lain, jadi untuk lagu YouTube
+dicarikan versi karaokenya (butuh API key, satu pencarian dari jatah harian per lagu; hasilnya disimpan di ruang itu). Lagu
+Audius diredam langsung dengan menghapus suara yang sama di kanal kiri dan kanan; hasilnya tergantung rekaman. SoundCloud
+diputar biasa.
+
 ## Perangkat yang membunyikan musik
 
 Orang pertama yang masuk menjadi perangkat utama. Setelah itu siapa pun di ruang bisa menekan "Pilih perangkat" dan memindahkan
-suara ke perangkat lain yang sedang membuka ruang. Lagu lanjut dari posisi yang sama, dan hanya satu perangkat yang bersuara.
+suara ke perangkat lain yang sedang membuka ruang. Lagu lanjut dari posisi yang sama. Centang beberapa
+perangkat supaya semuanya bersuara; tempo perangkat tambahan disesuaikan sedikit agar seiring, dan tombol Majukan/Mundurkan
+menutup jeda speaker seperti Bluetooth.
 
 ## Sumber musik
 
