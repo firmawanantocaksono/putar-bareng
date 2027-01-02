@@ -48,6 +48,9 @@ sendiri, terpisah dari perangkat musik. Suaranya dikirim langsung antarperangkat
 tersambung bisa mengetahui alamat IP satu sama lain. Browser hanya mengizinkan mikrofon lewat https atau localhost. Tanpa
 server TURN, sambungan antarjaringan yang ketat bisa gagal; di Wi-Fi yang sama biasanya selalu bisa.
 
+Pengatur suara mikrofon: noise cancelling (bawaan browser), delay sebagai gema, bass, dan treble. Selain noise cancelling,
+semuanya diolah di perangkat keluaran, jadi tidak menambah keterlambatan suara asli.
+
 ## Karaoke
 
 Tombol "Karaoke" berlaku untuk satu ruang. Suara video YouTube tidak bisa diolah dari aplikasi lain, jadi untuk lagu YouTube

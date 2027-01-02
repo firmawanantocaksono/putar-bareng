@@ -328,6 +328,7 @@ try {
 
   // Mikrofon
   await ani.evaluate("(()=>{const o=AudioContext.prototype.createMediaStreamSource;AudioContext.prototype.createMediaStreamSource=function(s){const n=o.call(this,s);window.heard=()=>{const a=this.createAnalyser();n.connect(a);return new Promise(r=>{let m=0,i=0;const t=setInterval(()=>{const b=new Float32Array(2048);a.getFloatTimeDomainData(b);for(const x of b)m=Math.max(m,Math.abs(x));if(++i>25){clearInterval(t);r(m)}},50)})};return n}})()");
+  await ani.evaluate("(()=>{const P=AudioContext.prototype,N=window.made={};for(const k of ['createBiquadFilter','createDelay','createGain']){const o=P[k];P[k]=function(...a){const n=o.apply(this,a);(N[k]||=[]).push(n);return n}}window.fxNodes=()=>({bass:N.createBiquadFilter.at(-2).gain.value,treble:N.createBiquadFilter.at(-1).gain.value,time:N.createDelay.at(-1).delayTime.value,wet:N.createGain.at(-1).gain.value})})()");
   const fay = await person("Fay", path); await fay.enter();
   await budi.click("#mic"); await until("perangkat musik menjadi tujuan awal mikrofon", async () => (await budi.locator("#micList input").count()) === 2 && (await budi.locator("#micList li.on").textContent()).includes("Ani"));
   await budi.click("#micGo"); await until("mikrofon tersambung ke perangkat tujuan", async () => (await budi.locator("#micList li.on").textContent()).includes("tersambung"), 120);
@@ -335,6 +336,15 @@ try {
   await until("semua orang tahu mikrofon siapa yang aktif", async () => (await ani.textContent("#micNoteText")) === "Mikrofon Budi terdengar di perangkat ini." && (await fay.textContent("#micNoteText")).includes("terdengar di Ani") && !(await fay.isVisible("#micOff")));
   await budi.locator("#micPanel").scrollIntoViewIfNeeded(); await budi.screenshot({ path: SHOTS + "mik-hp.png" });
   await until("musik tidak terganggu", () => ani.yt("y.s===1&&!y.m"));
+  const setFx = (k, v) => budi.evaluate(([k, v]) => { const s = document.getElementById("fx" + k); s.value = v; s.oninput(); }, [k, v]);
+  const fxOf = () => ani.evaluate("JSON.stringify(window.fxNodes?.())");
+  await setFx("Bass", 9); await setFx("Treble", -6); await setFx("Echo", 60); await setFx("Time", 400);
+  await until("bass, treble, dan delay sampai di perangkat keluaran", async () => { const f = JSON.parse(await fxOf()); return Math.abs(f.bass - 9) < 0.2 && Math.abs(f.treble + 6) < 0.2 && Math.abs(f.time - 0.4) < 0.01 && Math.abs(f.wet - 0.42) < 0.02; });
+  await until("nilainya ditampilkan", async () => (await budi.textContent("#fxBassNow")) === "+9 dB" && (await budi.textContent("#fxEchoNow")) === "60%");
+  await budi.evaluate("window.gum=[];const g=navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);navigator.mediaDevices.getUserMedia=(c)=>{gum.push(c.audio.noiseSuppression);return g(c)}");
+  await budi.check("#fxNoise"); await until("noise cancelling membuka mikrofon lagi tanpa memutus sambungan", async () => (await budi.evaluate("gum.join()")) === "true" && (await budi.locator("#micList li.on").textContent()).includes("tersambung") && (await ani.evaluate("heard()")) > 0.02, 100);
+  await budi.locator("#micFx").scrollIntoViewIfNeeded(); await budi.screenshot({ path: SHOTS + "efek-hp.png" });
+  await budi.click("#fxReset"); await until("pengatur suara kembali ke awal", async () => { const f = JSON.parse(await fxOf()); return Math.abs(f.bass) < 0.2 && f.wet < 0.01 && (await budi.evaluate("gum.join()")) === "true,false" && !(await budi.isChecked("#fxNoise")); });
   await budi.locator("#micList li", { hasText: "Fay" }).locator("input").check(); await until("mikrofon keluar di dua perangkat, termasuk yang bukan perangkat musik", async () => (await budi.locator("#micList li.on", { hasText: ", tersambung" }).count()) === 2 && (await fay.yt("y.m")), 120);
   await fay.reload(); await fay.enter(); await until("tersambung lagi setelah tujuannya dimuat ulang", async () => (await fay.textContent("#micNoteText")).includes("perangkat ini") && (await budi.locator("#micList li.on", { hasText: ", tersambung" }).count()) === 2, 120);
   await ani.click("#micOff"); await until("tujuan bisa menolak suara mikrofon", async () => (await budi.locator("#micList li.on").count()) === 1 && (await budi.locator("#micList li.on").textContent()).includes("Fay") && !(await ani.isVisible("#micOff")));

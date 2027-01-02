@@ -449,7 +449,9 @@ export class Room extends DurableObject {
       case "mic": { // hanya pemilik mikrofon yang bisa menyalakan dan memilih tujuannya
         const was = !!me.mic, { mic, ...rest } = me;
         const to = Array.isArray(m.to) ? [...new Set(m.to.filter((x) => typeof x === "string" && x.length < 12 && x !== me.pid))].slice(0, 10) : [];
-        ws.serializeAttachment(m.on ? { ...rest, mic: { to, vol: Number.isFinite(m.vol) ? Math.round(Math.min(200, Math.max(0, m.vol))) : 100 } } : rest);
+        const num = (v, low, high, base) => (Number.isFinite(v) ? Math.round(Math.min(high, Math.max(low, v))) : base), f = m.fx || {};
+        const fx = { echo: num(f.echo, 0, 100, 0), time: num(f.time, 80, 600, 280), bass: num(f.bass, -12, 12, 0), treble: num(f.treble, -12, 12, 0) };
+        ws.serializeAttachment(m.on ? { ...rest, mic: { to, vol: num(m.vol, 0, 200, 100), fx } } : rest);
         if (was !== !!m.on) await this.commit(m.on ? `${who} menyalakan mikrofon` : `${who} mematikan mikrofon`);
         return this.broadcast({ t: "people", people: this.roster() });
       }

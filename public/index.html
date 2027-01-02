@@ -90,6 +90,15 @@
           <label>Suara masuk <meter id="micLevel" min="0" max="1" value="0"></meter></label>
           <label>Volume mikrofon <input type="range" id="micVol" min="0" max="200" value="100"></label>
         </div>
+        <fieldset id="micFx">
+          <legend>Pengatur suara</legend>
+          <label class="check"><input type="checkbox" id="fxNoise"> Noise cancelling</label>
+          <label>Delay (gema) <input type="range" id="fxEcho" min="0" max="100" value="0"><output id="fxEchoNow"></output></label>
+          <label>Jarak delay <input type="range" id="fxTime" min="80" max="600" step="10" value="280"><output id="fxTimeNow"></output></label>
+          <label>Bass <input type="range" id="fxBass" min="-12" max="12" value="0"><output id="fxBassNow"></output></label>
+          <label>Treble <input type="range" id="fxTreble" min="-12" max="12" value="0"><output id="fxTrebleNow"></output></label>
+          <button type="button" id="fxReset">Kembalikan ke awal</button>
+        </fieldset>
         <p class="small">Jauhkan dari speaker supaya tidak berdenging. Suara terlambat sebentar, dan jauh lebih lama lewat speaker Bluetooth.</p>
       </div>
       <div id="devices" role="group" aria-labelledby="devHead" hidden>

@@ -573,7 +573,7 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden && S 
 const exact = () => (S?.isMain && ready && loadedPlay === S.playId && seenCue === S.cue && player.getPlayerState() === 1 ? player.getCurrentTime() : position());
 const lyrics = initLyrics({ $, el, store, send, toast, mmss, current, state: () => S, position: exact, moveVideo, hasPlayer, toggle: () => $("play").click() });
 
-const mic = initMic({ $, el, send, state: () => S, people: () => lastPeople });
+const mic = initMic({ $, el, store, send, state: () => S, people: () => lastPeople });
 
 // ---------- tombol ----------
 $("play").onclick = () => send({ t: S.playing || S.frozen ? "pause" : "play" });

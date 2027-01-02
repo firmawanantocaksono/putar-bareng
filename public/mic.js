@@ -2,8 +2,8 @@
 // Daftar tujuan yang benar ada di server (people[].mic.to); halaman ini menyesuaikan sambungannya.
 const ICE = { iceServers: [{ urls: ["stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302"] }] };
 
-export function initMic({ $, el, send, state, people }) {
-  let stream = null, meter = null, lock = null, busy = false, volTimer, listKey = "";
+export function initMic({ $, el, store, send, state, people }) {
+  let noise = false, bus = null, stream = null, meter = null, lock = null, busy = false, volTimer, listKey = "";
   const out = new Map(); // pid tujuan -> { pc, n, tries, state, queue }
   const into = new Map(); // sid pengirim -> { pc, n, pid, gain, audio, queue }
   let ctx = null;
@@ -53,18 +53,37 @@ export function initMic({ $, el, send, state, people }) {
     if (!navigator.mediaDevices?.getUserMedia || !window.RTCPeerConnection) return say("Browser hanya mengizinkan mikrofon lewat alamat https. Buka ruang ini lewat alamat https situsnya.");
     busy = true; say("Izinkan mikrofon di browser…"); render();
     try {
-      // Pengolah suara dimatikan: bernyanyi terdengar utuh, dan jedanya lebih pendek.
-      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 } });
+      stream = await open();
     } catch (e) {
       busy = false;
       say(e.name === "NotAllowedError" ? "Mikrofon ditolak. Izinkan mikrofon untuk situs ini di pengaturan browser, lalu coba lagi." : e.name === "NotFoundError" ? "Tidak ada mikrofon di perangkat ini." : "Mikrofon tidak bisa dibuka. Mungkin sedang dipakai aplikasi lain.");
       return render();
     }
     busy = false; say("");
-    stream.getAudioTracks()[0].onended = () => { stop(); say("Mikrofon dihentikan oleh perangkat ini."); };
-    meter = level(stream);
+    watch();
     awake();
     publish(picks());
+    render();
+  }
+  /** Tanpa noise cancelling, nyanyian terdengar utuh. Sebagian browser (iPhone) hanya punya keduanya sekaligus. */
+  const open = () => navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: noise, noiseSuppression: noise, autoGainControl: false, channelCount: 1 } });
+  function watch() {
+    const t = stream.getAudioTracks()[0], got = t.getSettings?.() || {};
+    t.onended = () => { stop(); say("Mikrofon dihentikan oleh perangkat ini."); };
+    meter = level(stream);
+    if (noise && !got.noiseSuppression && !got.echoCancellation) say("Browser ini tidak menyediakan noise cancelling.");
+  }
+  /** Noise cancelling hanya bisa diubah dengan membuka mikrofon lagi. Sambungannya tetap. */
+  async function reopen() {
+    if (!stream || busy) return;
+    busy = true; say(""); render();
+    for (const t of stream.getTracks()) { t.onended = null; t.stop(); }
+    meter?.(); meter = null;
+    try { stream = await open(); } catch { busy = false; stop(); return say("Mikrofon tidak bisa dibuka lagi. Coba nyalakan ulang."); }
+    busy = false;
+    watch();
+    for (const p of out.values()) p.pc.getSenders()[0]?.replaceTrack(stream.getAudioTracks()[0]).catch(() => {});
+    if (noise !== $("fxNoise").checked) { noise = $("fxNoise").checked; return reopen(); }
     render();
   }
   function stop() {
@@ -79,7 +98,7 @@ export function initMic({ $, el, send, state, people }) {
   /** Pilihan awal: perangkat yang sedang membunyikan musik. */
   let picked = null;
   const picks = () => picked || people().filter((p) => p.out && p.pid !== state().me).map((p) => p.pid);
-  const publish = (to) => { picked = to; if (stream) send({ t: "mic", on: true, to, vol: +$("micVol").value }); else render(); };
+  const publish = (to) => { picked = to; if (stream) send({ t: "mic", on: true, to, vol: +$("micVol").value, fx: fx() }); else render(); };
   function level(s) {
     const c = new AudioContext(), a = c.createAnalyser(), buf = new Float32Array(a.fftSize = 1024);
     c.createMediaStreamSource(s).connect(a);
@@ -109,7 +128,13 @@ export function initMic({ $, el, send, state, people }) {
       ctx.resume().catch(() => {});
       // Chrome baru mengalirkan suara WebRTC ke Web Audio bila juga terpasang di elemen audio.
       p.audio = Object.assign(new Audio(), { srcObject: s, muted: true }); p.audio.play().catch(() => {});
-      p.gain = ctx.createGain(); ctx.createMediaStreamSource(s).connect(p.gain).connect(softClip(ctx)).connect(ctx.destination);
+      // Satu pelunak untuk semua mikrofon, supaya jumlahnya juga tidak pecah.
+      if (!bus) { bus = softClip(ctx); bus.connect(ctx.destination); }
+      const shelf = (type, hz) => { const f = ctx.createBiquadFilter(); f.type = type; f.frequency.value = hz; return f; };
+      Object.assign(p, { gain: ctx.createGain(), bass: shelf("lowshelf", 220), treble: shelf("highshelf", 3500), wait: ctx.createDelay(1), again: ctx.createGain(), wet: ctx.createGain() });
+      ctx.createMediaStreamSource(s).connect(p.bass).connect(p.treble).connect(p.gain).connect(bus);
+      // Delay hanya menambah gema di belakang; suara aslinya tidak ikut terlambat.
+      p.gain.connect(p.wait); p.wait.connect(p.again).connect(p.wait); p.wait.connect(p.wet).connect(bus);
       volumes();
     };
     pc.onconnectionstatechange = () => { if (["failed", "closed"].includes(pc.connectionState) && into.get(m.sid) === p) drop(m.sid); render(); };
@@ -120,8 +145,14 @@ export function initMic({ $, el, send, state, people }) {
       addIce(p, p.queue.splice(0));
     } catch { drop(m.sid); }
   }
-  function drop(sid) { const p = into.get(sid); into.delete(sid); if (!p) return; p.pc.close(); p.gain?.disconnect(); if (p.audio) p.audio.srcObject = null; if (!into.size && ctx) { ctx.close(); ctx = null; } }
-  function volumes() { for (const p of into.values()) { const v = people().find((x) => x.pid === p.pid)?.mic?.vol; if (p.gain && Number.isFinite(v)) p.gain.gain.value = v / 200; } }
+  function drop(sid) { const p = into.get(sid); into.delete(sid); if (!p) return; p.pc.close(); for (const k of ["gain", "wait", "again", "wet"]) p[k]?.disconnect(); if (p.audio) p.audio.srcObject = null; if (!into.size && ctx) { ctx.close(); ctx = bus = null; } }
+  function volumes() { for (const p of into.values()) {
+    const m = people().find((x) => x.pid === p.pid)?.mic;
+    if (!p.gain || !m) continue;
+    const set = (param, v) => param.setTargetAtTime(v, ctx.currentTime, 0.02), e = m.fx.echo / 100;
+    set(p.gain.gain, m.vol / 200); set(p.bass.gain, m.fx.bass); set(p.treble.gain, m.fx.treble);
+    set(p.wait.delayTime, m.fx.time / 1000); set(p.wet.gain, e * 0.7); set(p.again.gain, e ? 0.2 + e * 0.35 : 0);
+  } }
 
   // ---------- pesan ----------
   function receive(m) {
@@ -139,7 +170,7 @@ export function initMic({ $, el, send, state, people }) {
     const here = new Set(people().map((p) => p.pid));
     if (stream) {
       const me = mine();
-      if (me && !me.mic) send({ t: "mic", on: true, to: picks(), vol: +$("micVol").value }); // koneksi ke server sempat putus
+      if (me && !me.mic) send({ t: "mic", on: true, to: picks(), vol: +$("micVol").value, fx: fx() }); // koneksi ke server sempat putus
       else if (me) {
         picked = me.mic.to;
         for (const pid of out.keys()) if (!me.mic.to.includes(pid) || !here.has(pid)) close(pid);
@@ -182,7 +213,25 @@ export function initMic({ $, el, send, state, people }) {
   $("mic").onclick = () => show($("micPanel").hidden);
   $("micGo").onclick = () => (stream ? stop() : start());
   $("micOff").onclick = () => send({ t: "micOff" });
-  $("micVol").oninput = () => { clearTimeout(volTimer); volTimer = setTimeout(() => { if (stream) publish(chosen()); }, 150); };
+  // ---------- pengatur suara ----------
+  const START = { echo: 0, time: 280, bass: 0, treble: 0 }, id = (k) => $("fx" + k[0].toUpperCase() + k.slice(1));
+  const fx = () => Object.fromEntries(Object.keys(START).map((k) => [k, +id(k).value]));
+  const tell = () => { clearTimeout(volTimer); volTimer = setTimeout(() => { if (stream) publish(chosen()); }, 150); };
+  function labels() {
+    const db = (v) => (v > 0 ? "+" : "") + v + " dB";
+    $("fxEchoNow").textContent = $("fxEcho").value === "0" ? "mati" : $("fxEcho").value + "%"; $("fxTimeNow").textContent = $("fxTime").value + " ms";
+    $("fxBassNow").textContent = db(+$("fxBass").value); $("fxTrebleNow").textContent = db(+$("fxTreble").value);
+    $("fxTime").disabled = $("fxEcho").value === "0";
+  }
+  const keep = () => { labels(); store.set("pb-mic-fx", JSON.stringify({ ...fx(), noise: $("fxNoise").checked })); tell(); };
+  const noiseTo = (on) => { $("fxNoise").checked = on; if (!busy && noise !== on) { noise = on; reopen(); } };
+  let saved = {}; try { saved = JSON.parse(store.get("pb-mic-fx")) || {}; } catch {}
+  for (const k in START) { if (Number.isFinite(saved[k])) id(k).value = saved[k]; id(k).oninput = keep; }
+  $("fxNoise").checked = noise = saved.noise === true;
+  $("fxNoise").onchange = () => { noiseTo($("fxNoise").checked); keep(); };
+  $("fxReset").onclick = () => { for (const k in START) id(k).value = START[k]; noiseTo(false); keep(); };
+  labels();
+  $("micVol").oninput = tell;
   addEventListener("pagehide", () => { for (const t of stream?.getTracks() || []) t.stop(); });
   return { receive, update };
 }
